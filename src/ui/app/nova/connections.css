@@ -1,0 +1,22 @@
+/* Configurações, Conexões. Every class starts with con-. */
+.con-offers, .con-list, .con-log, .con-what { list-style: none; margin: 0; padding: 0; }
+.con-offers > li { gap: 20px; padding: 14px 0; } .con-offers > li:first-child { padding-top: 0; } .con-offers > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.con-offers button { min-width: 168px; justify-content: center; flex: none; min-height: 40px; }
+.con-list { display: grid; gap: 14px; }
+.con-one { border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 14px; min-width: 0; }
+.con-one > header, .con-one > footer { display: flex; align-items: center; gap: 12px; min-width: 0; } .con-one > footer { justify-content: space-between; flex-wrap: wrap; } .con-one > footer small { min-width: 0; overflow-wrap: anywhere; }
+.con-mark { width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--k-mcp, var(--info)) 14%, transparent); color: var(--k-mcp, var(--info)); } .con-mark .ico { width: 20px; height: 20px; }
+.con-resting .con-mark { background: var(--idle-bg); color: var(--muted); }
+.con-can { border: 1px solid var(--line); border-radius: 8px; } .con-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 14px; } .con-row + .con-row { border-top: 1px solid var(--line); } .con-row .told { min-width: 0; } .con-row .switch { flex: none; }
+.con-limits { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; align-items: start; } .con-limits .field .row { min-height: 40px; justify-content: space-between; gap: 12px; } .con-limits select { min-height: 40px; }
+.con-log > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; } .con-log > li:last-child { border-bottom: 0; } .con-log time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; width: 128px; white-space: nowrap; } .con-log b { flex: none; } .con-log .grow { min-width: 0; overflow-wrap: anywhere; } .con-why { flex-basis: 100%; padding-left: 140px; overflow-wrap: anywhere; }
+.con-box { display: grid; gap: 14px; min-width: 0; } .con-box p { margin: 0; } .con-end { justify-content: flex-end; gap: 10px; }
+.con-pre { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--idle-bg); font: 12.5px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.con-text { display: grid; gap: 8px; min-width: 0; } .con-text > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .con-text .con-pre { max-height: 96px; }
+.con-facts { grid-template-columns: auto minmax(0, 1fr); } .con-facts dd { margin: 0; overflow-wrap: anywhere; }
+.con-what { display: grid; gap: 6px; padding-left: 18px; list-style: disc; }
+@media (max-width: 760px) { .con-limits { grid-template-columns: minmax(0, 1fr); } .con-offers > li, .con-row { flex-wrap: wrap; } .con-why { padding-left: 0; } .con-one > header { flex-wrap: wrap; } }
+
+/* Each way in says how it is now, beside its name. */
+.con-called { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; } .con-now { color: var(--ink); } .con-does { display: flex; gap: 8px; flex: none; } .con-offers .con-does button { min-width: 0; } .con-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.con-choose { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 8px 11px; background: var(--field); border: 1px solid var(--line); border-radius: 7px; } .con-choose > .ico { width: 16px; height: 16px; flex: none; color: var(--muted); transition: rotate .18s; } .con-choose[aria-expanded="true"] > .ico { rotate: 180deg; } .con-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }

@@ -6,7 +6,7 @@
  */
 import { lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { GitError, type Copy, type Workspaces } from "./workspace.ts";
+import { git, GitError, type Copy, type Workspaces } from "./workspace.ts";
 
 /** `slug` is null for the single-folder layout. `root` is the repository behind the copy. */
 export type WorkspacePart = Readonly<{ slug: string | null; root: string; write: boolean }>;
@@ -34,23 +34,36 @@ export class RunWorkspace {
     this.parts = parts;
   }
 
+  /** Undoes a preparation that was cut in the middle, see `Workspaces.reclaim`. */
+  static async reclaim(git: Workspaces, name: string, branch: string, parts: readonly WorkspacePart[]): Promise<void> {
+    if (!git.has(name)) return;
+    for (const part of parts) await git.reclaim(part.root, part.slug === null ? name : path.join(name, part.slug), part.write ? branch : null);
+    if (parts[0]!.slug !== null) await git.erase({ folder: path.join(git.at, name), root: git.at, branch: null });
+  }
+  /** The name itself, or the next one that no folder has. An older database may have left the same name, with work in it. */
+  static async freeBranch(branch: string, parts: readonly WorkspacePart[]): Promise<string> {
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? branch : `${branch}-${n}`, taken = await Promise.all(parts.filter(p => p.write).map(p => git(p.root, ["rev-parse", "-q", "--verify", `refs/heads/${name}`]).then(() => true, () => false)));
+      if (!taken.some(Boolean)) return name;
+    }
+  }
   /** Creates every copy, or none. References get no branch. */
-  static async create(git: Workspaces, name: string, branch: string, parts: readonly WorkspacePart[]): Promise<Readonly<{ workspace: RunWorkspace; base: string }>> {
+  static async create(git: Workspaces, name: string, branch: string, parts: readonly WorkspacePart[]): Promise<Readonly<{ workspace: RunWorkspace; base: string; /** Files of credentials that the copies do not have. */ secrets: readonly string[] }>> {
     if (parts.length === 1 && parts[0]!.slug === null) {
       const created = await git.create(parts[0]!.root, name, branch);
-      return { workspace: new RunWorkspace(git, created.path, branch, parts), base: created.base };
+      return { workspace: new RunWorkspace(git, created.path, branch, parts), base: created.base, secrets: created.secrets };
     }
     const folder = git.prepareGroup(name);
     const workspace = new RunWorkspace(git, folder, branch, parts);
-    const commits: string[] = [];
+    const commits: string[] = [], secrets: string[] = [];
     try {
-      for (const part of parts) commits.push((await git.create(part.root, path.join(name, part.slug!), part.write ? branch : null)).base);
+      for (const part of parts) { const made = await git.create(part.root, path.join(name, part.slug!), part.write ? branch : null); commits.push(made.base); secrets.push(...made.secrets.map(f => `${part.slug}/${f}`)); }
     } catch (error) {
       for (const part of parts.slice(0, commits.length)) await git.discard(workspace.copy(part), part.write ? branch : null).catch(() => {});
       try { rmdirSync(folder); } catch { /* reported by the next attempt */ }
       throw error;
     }
-    return { workspace, base: join(parts, commits) };
+    return { workspace, base: join(parts, commits), secrets };
   }
 
   at(part: WorkspacePart): string { return part.slug === null ? this.folder : path.join(this.folder, part.slug); }
@@ -71,8 +84,9 @@ export class RunWorkspace {
     let changed = false;
     for (const part of this.parts) {
       if (part.write) {
-        changed = await this.git.commit(this.copy(part), message) !== null || changed;
-        discarded.push(...this.git.takeDropped().map(f => `${part.slug ? `${part.slug}/` : ""}${f} (poderia guardar credenciais)`));
+        const { id, dropped } = await this.git.commit(this.copy(part), message);
+        changed ||= id !== null;
+        discarded.push(...dropped.map(f => `${part.slug ? `${part.slug}/` : ""}${f} (poderia guardar credenciais)`));
       }
       else if (await this.git.dirty(this.copy(part))) {
         discarded.push(`${part.slug}/ (só leitura)`);
@@ -89,6 +103,37 @@ export class RunWorkspace {
     await this.ready();
     for (const part of this.parts) await this.git.restore(this.copy(part));
     this.removeStrays();
+  }
+  /** Keeps apart what the folders have beyond `base`, before it is undone. */
+  async keep(base: string, name: string): Promise<Readonly<{ state: string; files: number }> | null> {
+    const commits: string[] = [];
+    let files = 0;
+    for (const part of this.parts) {
+      const from = commitOf(base, part.slug), kept = part.write ? await this.git.keep(this.copy(part), from, part.slug ? `${name}/${part.slug}` : name) : null;
+      commits.push(kept?.commit ?? from); files += kept?.files ?? 0;
+    }
+    return files ? { state: join(this.parts, commits), files } : null;
+  }
+  async take(state: string): Promise<void> { await this.ready(); for (const part of this.parts) if (part.write) await this.git.take(this.copy(part), commitOf(state, part.slug)); }
+  /** Joins the current state of the project into every folder that may change. Returns the new starting point and the files in conflict. */
+  async bring(base: string, current: (part: WorkspacePart) => Promise<string>): Promise<Readonly<{ base: string; conflicts: readonly string[] }>> {
+    await this.ready();
+    const commits: string[] = [], conflicts: string[] = [];
+    for (const part of this.parts) {
+      if (!part.write) { commits.push(commitOf(base, part.slug)); continue; }
+      const now = await current(part);
+      conflicts.push(...(await this.git.bring(this.copy(part), now)).map(f => part.slug ? `${part.slug}/${f}` : f));
+      commits.push(now);
+    }
+    return { base: join(this.parts, commits), conflicts };
+  }
+  /** Asked by the person: the copies go, and with `branch` also the work in them. Works even when the project moved. */
+  async erase(branch: boolean, run: string): Promise<void> {
+    for (const part of this.parts) {
+      await this.git.erase({ ...this.copy(part), branch: branch && part.write ? this.branch : null });
+      if (part.write) await this.git.forget(part.root, run);
+    }
+    if (this.parts[0]!.slug !== null) await this.git.erase({ folder: this.folder, root: this.folder, branch: null });
   }
   /** Ends the copies. Only for work that produced nothing to keep. */
   async discard(): Promise<void> {

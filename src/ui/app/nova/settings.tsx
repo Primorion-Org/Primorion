@@ -1,18 +1,30 @@
+import { lazy, Suspense } from "react";
 import { Settings } from "../operations.tsx";
-import { Sections, useApp } from "../ui.tsx";
+import { Head, Sections } from "../ui.tsx";
 import { Icon, type IconName } from "./icons.tsx";
+import { Computer, Toolbox } from "./computer.tsx";
+import { Skeleton } from "./motion.tsx";
+import "./connections.css";
 
-type Page = Readonly<{ key: string; label: string; sections: readonly string[]; icon?: IconName; /** Opens under the page while one of them is shown. The first is the page itself. */ parts?: readonly Page[] }>;
-const LOOK: readonly Page[] = [{ key: "aparencia", label: "Temas", sections: ["conf-aparencia", "conf-cores", "conf-epoca"] }, { key: "animacoes", label: "Animações", sections: ["conf-movimento", "conf-pecas"] }];
+/** Brought only when its page opens. */
+const Connections = lazy(() => import("./connections.tsx").then(m => ({ default: m.Connections })));
+
+type Page = Readonly<{ key: string; label: string; about: string; icon: IconName; sections: readonly string[] }>;
 const PAGES: readonly Page[] = [
-  { key: "geral", icon: "gear", label: "Geral", sections: ["conf-programa", "conf-execucoes"] }, { key: "aparencia", icon: "pen", label: "Aparência", sections: [], parts: LOOK }, { key: "ias", icon: "spark", label: "IAs", sections: ["conf-ias"] },
-  { key: "backup", icon: "data", label: "Backup", sections: ["conf-backup"] }, { key: "atualizacao", icon: "download", label: "Atualização", sections: ["conf-atualizacao"] },
+  { key: "geral", icon: "gear", label: "Geral", about: "Como o programa abre e como um pedido começa.", sections: ["conf-programa", "conf-execucoes"] },
+  { key: "aparencia", icon: "palette", label: "Aparência", about: "Claro ou escuro, tema, animações e temas de época.", sections: ["conf-aparencia", "conf-cores", "conf-tamanho", "conf-espaco", "conf-largura", "conf-movimento", "conf-epoca"] },
+  { key: "sons", icon: "sound", label: "Sons", about: "Um toque quando algo termina, precisa de você ou falha.", sections: ["conf-sons"] },
+  { key: "ias", icon: "spark", label: "IAs", about: "Ative ou desative cada IA e escolha onde ela trabalha.", sections: ["conf-ias"] },
+  { key: "diagnostico", icon: "tools", label: "Diagnóstico", about: "Confere se este computador tem o que o Primorion e as IAs precisam.", sections: [] },
+  { key: "ferramentas", icon: "box", label: "Ferramentas", about: "Programas opcionais, que ajudam no dia a dia ou que o seu projeto pede.", sections: [] },
+  { key: "conexoes", icon: "loop", label: "Conexões", about: "Os seus bancos de dados na conversa, e outras IAs suas, como o Claude e o Codex, pedindo coisas ao Primorion.", sections: [] },
+  { key: "backup", icon: "data", label: "Backup", about: "Uma cópia das suas escolhas, para guardar ou levar.", sections: ["conf-backup"] },
+  { key: "atualizacao", icon: "download", label: "Atualização", about: "A versão que você usa e como as novas chegam.", sections: ["conf-atualizacao"] },
 ];
-export function SettingsPage({ id }: { id: string | undefined }) {
-  const { go } = useApp();
-  const page = PAGES.flatMap(p => p.parts ?? [p]).find(p => p.key === id) ?? PAGES[0]!, inside = (p: Page) => !!p.parts?.includes(page);
-  const link = (p: Page, now: boolean) => <a key={p.label} href={`#/configuracoes/${p.key}`} aria-current={now ? "page" : undefined} {...(p.parts ? { "aria-expanded": inside(p) } : {})}>{p.icon && <Icon name={p.icon} />}{p.label}{p.parts && <Icon name={inside(p) ? "down" : "right"} />}</a>;
-  return <><header className="page-head"><h1>Configurações</h1></header><div className="settings">
-    <nav aria-label="Configurações">{PAGES.map(p => p.parts ? <div key={p.key} className="with-parts">{link(p, false)}{inside(p) && <div className="sub">{p.parts.map(part => link(part, part === page))}</div>}</div> : link(p, p === page))}<button onClick={() => go("diagnostico")}><Icon name="tools" />Diagnóstico<Icon name="leave" /></button></nav>
-    <div className="stack" key={page.key}><Sections.Provider value={page.sections}><Settings /></Sections.Provider></div></div></>;
+/** `start`: what the Diagnóstico opens with, as `liberar-codex`. The motion used to have a page of its own. */
+export function SettingsPage({ id, start }: { id?: string | undefined; start?: string | undefined }) {
+  const page = PAGES.find(p => p.key === (id === "animacoes" ? "aparencia" : id)) ?? PAGES[0]!;
+  return <><Head icon="gear" title="Configurações" sub="O Primorion do seu jeito, neste computador. Cada escolha vale na hora." /><div className="settings">
+    <nav aria-label="Configurações">{PAGES.map(p => <a key={p.key} href={`#/configuracoes/${p.key}`} aria-current={p === page ? "page" : undefined}><Icon name={p.icon} />{p.label}</a>)}</nav>
+    <div className="stack" key={page.key}><header className="settings-title"><h2>{page.label}</h2><p>{page.about}</p></header>{page.key === "diagnostico" ? <Computer start={start} /> : page.key === "ferramentas" ? <Toolbox /> : page.key === "conexoes" ? <Suspense fallback={<Skeleton rows={4} label="Abrindo as conexões" />}><Connections /></Suspense> : <Sections.Provider value={page.sections}><Settings /></Sections.Provider>}</div></div></>;
 }

@@ -10,7 +10,7 @@ export const DOCUMENT_CHECK = "harness:documentos";
 export const isBuiltIn = (command: string) => command === DOCUMENT_CHECK;
 
 const TEXT = new Set([".md", ".txt", ".json", ".canvas", ".csv", ".yml", ".yaml", ".mmd"]);
-const NAMES = new Set([".gitignore", ".gitattributes", ".editorconfig", "license"]);
+const NAMES = new Set([".gitignore", ".editorconfig", "license"]);
 
 /** Targets of Markdown and Obsidian links, outside code. */
 function links(text: string): string[] {
@@ -34,7 +34,16 @@ function resolves(target: string, from: string, files: ReadonlySet<string>, name
 
 /** Text by its extension, but read by a tool that acts on it. */
 const CONFIG = /(^|\/)(package(-lock)?|composer|deno|global|launchsettings|appsettings[^/]*|tsconfig[^/]*|jsconfig|turbo|nx|lerna|vercel|firebase|[^/]*\.config)\.json$|(^|\/)\.[^/]*rc(\.(json|ya?ml))?$|(^|\/)(docker-compose|compose)[^/]*\.ya?ml$|(^|\/)(\.gitlab-ci|azure-pipelines|bitbucket-pipelines|pnpm-(lock|workspace)|serverless|openapitools)\.ya?ml$|^(.*\/)?\.(github|vscode|husky|circleci|devcontainer|claude|codex)\/(?!.*\.md$)/i;
-const isDocument = (file: string) => !CONFIG.test(file) && (TEXT.has(path.posix.extname(file).toLowerCase()) || NAMES.has(path.posix.basename(file).toLowerCase()));
+/** Data and settings are written the same way. Out of a folder of documents, or in a hidden one, some tool may act on them. */
+const DATA = new Set([".json", ".yml", ".yaml"]), HIDDEN = /(^|\/)\.[^/]+(\/|$)/, SHELF = /(^|\/)(docs?|documentos|documenta(cao|ção|tion)|design|vault|notas|especifica(coes|ções)|specs?|contratos)\//i;
+/** Lists that a program follows, although they are plain text. */
+const ORDERS = /(^|\/)(cmakelists|[^/]*requirements[^/]*|constraints|packages|runtime)\.txt$/i;
+function isDocument(file: string): boolean {
+  const extension = path.posix.extname(file).toLowerCase();
+  if (NAMES.has(path.posix.basename(file).toLowerCase())) return true;
+  if (CONFIG.test(file) || ORDERS.test(file) || !TEXT.has(extension)) return false;
+  return extension === ".md" || !HIDDEN.test(file) && (!DATA.has(extension) || SHELF.test(file));
+}
 
 export type ChangedFile = Readonly<{ path: string; before: Buffer | null; after: Buffer | null }>;
 export function checkDocuments(changed: readonly ChangedFile[], all: readonly string[]): string[] {
@@ -46,7 +55,7 @@ export function checkDocuments(changed: readonly ChangedFile[], all: readonly st
     if (!after) { if (!isDocument(file)) problems.push(`${file}: foi apagado, e não é um documento. Traga de volta.`); continue; }
     const extension = path.posix.extname(file).toLowerCase();
     if (!isDocument(file)) {
-      problems.push(`${file}: não é um documento, ou configura um programa. Para entregar isto, crie uma execução que inclua código.`);
+      problems.push(`${file}: não é um documento, ou configura um programa. Para entregar isto, crie um pedido que inclua código.`);
       continue;
     }
     let text: string;

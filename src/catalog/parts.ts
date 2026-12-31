@@ -5,7 +5,10 @@ export type Part = Readonly<{ id: string; name: string; kind: PartKind; path: st
 /** A feature with its own scope: where its code lives inside the project. */
 export type Module = Readonly<{
   id: string; projectId: string; name: string; description: string;
-  targets: readonly Readonly<{ kind: PartKind; partId: string }>[]; createdAt: number;
+  /** How to know that it is ready, apart from what it does. */
+  criteria: string;
+  /** `created`: the module made this folder. */
+  targets: readonly Readonly<{ kind: PartKind; partId: string; created?: boolean }>[]; createdAt: number;
 }>;
 export const MAIN_PART = "principal";
 

@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api.ts";
-import { FolderPicker } from "../projects.tsx";
+import { FolderPicker } from "./folder.tsx";
 import { Badge, Input, useApp } from "../ui.tsx";
 import { Icon, Symbol, type IconName } from "./icons.tsx";
-import { Skeleton, Spinner, StepLine } from "./motion.tsx";
-import { ActivationWork, InstallWork, nextStep, standing, useReport, useSteps, type Tool } from "./tools.tsx";
+import { Skeleton, StepLine } from "./motion.tsx";
+import { useWatch } from "./activity.ts";
+import { ActivationWork, InstallWork, nextStep, onWindows, SearchWork, standing, useReport, useSteps, type Tool } from "./tools.tsx";
 import { dressed } from "./dress.tsx";
 import { isStill } from "./still.ts";
 import "./setup.css";
@@ -21,7 +22,7 @@ export function Setup({ start }: { start: number }) {
   const foot = (next: ReactNode, back = true) => <footer className="foot">{back ? <button className="secondary" onClick={() => move(at - 1)}><Icon name="back" />Voltar</button> : <span />}{next}</footer>;
   const air = dressed(state)("air");
   return <div className="setup">{air && <air.Draw still={air.still || isStill(state.settings.motion)} />}<header><button className="secondary" onClick={() => leave("depois")}>Configurar depois</button></header>
-    <main id="conteudo" tabIndex={-1}><div className="setup-card arrive"><div className="setup-logo"><Symbol />Primorion</div>
+    <main id="conteudo"><div className="setup-card arrive"><div className="setup-logo"><Symbol />Primorion</div>
       {at > 0 && <ol className="way" aria-label="Passos">{STEPS.map((name, i) => <li key={name} className={i + 1 < at ? "done" : i + 1 === at ? "now" : ""} aria-current={i + 1 === at ? "step" : undefined}>{i > 0 && <i aria-hidden="true" />}<b>{i + 1 < at ? <Icon name="check" /> : i + 1}</b>{name}</li>)}</ol>}
       <div key={at} className={`setup-page ${way}`}>{at === 0 ? <Welcome foot={foot(<button className="primary" onClick={() => move(1)}>Começar</button>, false)} />
         : at === 1 ? <Look foot={foot(<button className="primary" onClick={() => move(2)}>Continuar</button>)} />
@@ -58,38 +59,36 @@ type Account = (typeof ACCOUNTS)[number][0];
 const kept = (): Account | "" => { try { const v = localStorage.getItem("primorion-conta"); return ACCOUNTS.some(a => a[0] === v) ? v as Account : ""; } catch { return ""; } };
 /** From the account the person has to the one AI to begin with, and from there one button at a time. */
 function First({ foot }: { foot: ReactNode }) {
-  const { state, busy } = useApp(), r = useReport(), steps = useSteps(r), { report } = r;
+  const { state, busy } = useApp(), r = useReport(), steps = useSteps(r), { report } = r; useWatch("computador");
   const [account, setAccount] = useState<Account | "">(kept);
   // Installing the Linux restarts the computer: the next opening comes back to this step.
   useEffect(() => { if (state.settings.setup !== "ia" && !state.real.ready) void api("settings", { setup: "ia" }).catch(() => {}); }, []);
   const choose = (value: Account) => { setAccount(value); try { localStorage.setItem("primorion-conta", value); } catch { /* only for this time */ } };
-  const install = report?.installation, activation = report?.verification, agents = report?.tools.filter(t => t.group === "agent") ?? [], ready = agents.filter(t => t.released?.ready);
-  const chosen = ACCOUNTS.find(a => a[0] === account), pick = chosen && agents.find(t => t.command === chosen[3]), blocked = busy || r.moving || r.paused;
-  const closed = !!report && ["closed", "failed"].includes(report.wsl.state);
-  const look = <p className="notice info row"><span className="grow">O Linux está fechado, e pode ser que a IA já esteja nele.</span><button className="secondary" disabled={blocked} onClick={() => void r.send("linux", "check", { linux: true })}>{r.doing === "linux" && <Spinner />}Olhar no Linux</button></p>;
+  const install = report?.installation, activations = report?.verifications ?? {}, agents = report?.tools.filter(t => t.group === "agent") ?? [], ready = agents.filter(t => t.released?.ready);
+  const chosen = ACCOUNTS.find(a => a[0] === account), pick = chosen && agents.find(t => t.command === chosen[3]), blocked = busy || r.working || r.searching || r.paused;
   return <><div><h1>{ready.length ? "Tudo pronto" : "Vamos ligar a primeira IA"}</h1><p className="lead">{ready.length ? `${ready.map(t => t.name).join(" e ")} já pode trabalhar nos seus projetos.` : "É ela que faz o trabalho nos seus projetos. Uma já basta."}</p></div>
     {r.error && <p className="notice bad" role="alert">{r.error}</p>}
     <fieldset className="picks two"><legend>Qual destas contas você já tem?</legend>{ACCOUNTS.map(([id, name, note]) => <label key={id}><input type="radio" name="conta" checked={account === id} onChange={() => choose(id)} /><span>{name}<small>{note}</small></span></label>)}</fieldset>
     {!report || report.checkedAt === null ? <Skeleton kind="items" rows={2} label="Olhando o que já está instalado" /> : <>
+      {r.searching ? <SearchWork r={r} /> : !ready.length && <p className="setup-look"><span>{onWindows(report) && report.wsl.state !== "none" && !report.wsl.at ? "Já tem alguma IA? Falta olhar no Linux deste computador." : "Instalou alguma coisa agora?"}</span><button className="secondary" disabled={blocked} onClick={() => void r.search()}>Procurar neste computador</button></p>}
       {pick && <Path key={pick.command} tool={pick} why={chosen![4]} r={r} run={steps.run} />}
-      {closed && pick && pick.state === "missing" && pick.home === "Linux" && look}
-      <details className="others"><summary>Ver todas as IAs</summary><ul className="setup-list">{agents.map(t => { const next = nextStep(t), [label, tone] = standing(t); return <li key={t.command} className={t.released?.ready ? "on" : ""}><div className="line-top"><div className="grow"><b>{t.name}</b><small>{t.needsLinux && t.state === "missing" ? "Precisa do Linux que o Windows traz (WSL)." : t.purpose}</small></div><Badge tone={tone}>{label}</Badge>
+      <details className="others"><summary>Ver todas as IAs</summary><ul className="setup-list">{agents.map(t => { const next = nextStep(t, report), [label, tone] = standing(t, report), activation = t.key ? activations[t.key] : undefined; return <li key={t.command} className={t.released?.ready ? "on" : ""}><div className="line-top"><div className="grow"><b>{t.name}</b><small>{t.needsLinux && t.state === "missing" ? "Precisa do Linux que o Windows traz (WSL)." : t.purpose}</small></div><Badge tone={tone}>{label}</Badge>
         {next && <button className={next.kind === "activate" ? "primary" : "secondary"} disabled={blocked} onClick={() => steps.run(t)} aria-label={`${next.label}: ${t.name}`}>{next.label}</button>}</div>
-        {t !== pick && install?.tool === t.command && <InstallWork work={install} />}{t !== pick && activation && activation.tool === t.key && <ActivationWork work={activation} />}</li>; })}</ul></details></>}
+        {t !== pick && install?.tool === t.command && <InstallWork work={install} r={r} />}{t !== pick && activation && <ActivationWork work={activation} windows={onWindows(report)} />}</li>; })}</ul></details></>}
     {foot}{steps.dialogs}</>;
 }
 /** The recommended one: why it, what is still missing, and one button for the next step. */
 function Path({ tool: t, why, r, run }: { tool: Tool; why: string; r: ReturnType<typeof useReport>; run: (t: Tool) => void }) {
-  const { busy } = useApp(), { installation: install, verification } = r.report!, next = nextStep(t), done = !!t.released?.ready, there = t.state !== "missing" && t.state !== "checking";
+  const { busy } = useApp(), { installation: install, verifications } = r.report!, next = nextStep(t, r.report!), done = !!t.released?.ready, there = t.state !== "missing" && t.state !== "checking";
   const inLinux = t.install.some(s => s.where === "Terminal do Ubuntu"), restarted = install?.tool === "wsl" && install.state === "done";
-  const mine = install && (install.tool === t.command || (install.tool === "wsl" && inLinux)) ? install : null, activation = verification && verification.tool === t.key ? verification : null;
+  const mine = install && (install.tool === t.command || (install.tool === "wsl" && inLinux)) ? install : null, activation = t.key ? verifications[t.key] : undefined;
   const account = t.install.some(s => / login$/.test(s.command)), now = done ? 9 : there ? 3 : t.needsLinux ? 1 : 2;
   const at = (n: number) => now > n ? "done" as const : "next" as const;
-  return <section className={`path ${done ? "on" : ""}`} aria-label={`Recomendada: ${t.name}`}><header><div className="grow"><small>Recomendada para você</small><h2>{t.name}</h2></div>{next && !restarted && <button className="primary" disabled={busy || r.moving || r.paused} onClick={() => run(t)}>{{ linux: "Instalar o Linux", install: `Instalar o ${t.name}`, login: "Entrar na conta", activate: `Ativar o ${t.name}`, update: "Atualizar", fix: "Resolver" }[next.kind]}</button>}</header>
+  return <section className={`suggested ${done ? "on" : ""}`} aria-label={`Recomendada: ${t.name}`}><header><div className="grow"><small>Recomendada para você</small><h2>{t.name}</h2></div>{next && !restarted && <button className="primary" disabled={busy || r.working || r.searching || !!activation?.running || r.paused} onClick={() => run(t)}>{next.label}</button>}</header>
     <p>{why}</p>
     <ol className="step-lines">{inLinux && <StepLine state={at(1)}><span>Instalar o Linux que o Windows traz</span>{now === 1 && <small>É onde ela roda, separada do resto do computador. O computador reinicia uma vez. Na volta, o Ubuntu pede para criar um nome e uma senha: anote, porque ela é pedida ao instalar.</small>}</StepLine>}
-      <StepLine state={at(2)}><span>Instalar o {t.name}{account ? " e entrar na sua conta" : ""}</span>{now === 2 && <small>O Primorion abre a janela e roda os comandos oficiais. Você só responde o que ela perguntar.</small>}</StepLine>
+      <StepLine state={at(2)}><span>Instalar o {t.name}{account ? " e entrar na sua conta" : ""}</span>{now === 2 && <small>{t.lack === "closed" ? "O Linux está fechado, e pode ser que ela já esteja nele. Clique em “Procurar no Linux” para conferir. " : t.lack === "elsewhere" ? "Você tem no Windows, mas o Primorion usa pelo Linux, onde consegue protegê-la. " : ""}O Primorion abre a janela e roda os comandos oficiais. Você só responde o que ela perguntar.</small>}</StepLine>
       <StepLine state={at(3)}><span>Ativar</span>{now === 3 && <small>O Primorion confere uma vez, em uma pasta vazia, se consegue controlá-la. Leva alguns minutos.</small>}</StepLine></ol>
     {restarted && <p className="notice warn"><b>Agora reinicie o computador.</b> Quando voltar, abra o Primorion: ele continua daqui.</p>}
-    {mine && !restarted && <InstallWork work={mine} />}{activation && <ActivationWork work={activation} />}</section>;
+    {mine && !restarted && <InstallWork work={mine} r={r} />}{activation && <ActivationWork work={activation} windows={onWindows(r.report!)} />}</section>;
 }

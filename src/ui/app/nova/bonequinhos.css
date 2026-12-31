@@ -1,0 +1,19 @@
+/* The one of the closed menu. The box moves for a moment and rests: a transform of a box is cheap, and the drawing is never painted again. */
+.bon-one { flex: none; display: flex; justify-content: center; margin-bottom: 4px; pointer-events: none; }
+.bon-one svg { display: block; width: auto; height: 60px; overflow: visible; }
+.bon-one svg * { animation: none !important; }
+.mold-menu .side-room:has(.bon-one) { margin-inline: -8px; overflow: hidden; }
+.pick-art .bon-one { margin: 0; }
+.pick-art .bon-one svg { height: 58px; }
+@media all {
+  .bon-hops { animation: bon-hop 7s ease-in-out infinite; transform-origin: 50% 100%; } @keyframes bon-hop { 0%, 80%, 100% { transform: none; } 84% { transform: scale(1.05, .92); } 89% { transform: translateY(-9px); } 94% { transform: scale(1.04, .95); } }
+  .bon-sways { animation: bon-sway 8s ease-in-out infinite; transform-origin: 50% 100%; } @keyframes bon-sway { 0%, 60%, 100% { transform: none; } 70%, 88% { transform: rotate(-5deg); } 79% { transform: rotate(5deg); } }
+  .bon-floats { animation: bon-float 6s ease-in-out infinite; } @keyframes bon-float { 0%, 100% { transform: none; } 50% { transform: translateY(-5px) rotate(-3deg); } }
+}
+/* The preview with the menu closed. */
+.sample.stage.bon-folded { grid-template-columns: 58px minmax(0, 1fr); }
+.bon-folded .s-menu { padding: 14px 6px 8px; align-items: center; }
+.bon-folded .s-menu > i { width: 18px; }
+.bon-folded .s-logo i { display: none; }
+.bon-folded .bon-one { margin: auto 0 0; }
+.bon-folded .bon-one svg { height: 50px; }

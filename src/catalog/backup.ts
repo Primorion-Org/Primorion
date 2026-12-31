@@ -1,4 +1,5 @@
 /** The operator's setup in one small file: preferences, agents, skills, MCPs, workflows, projects and modules. No runs, files or credentials. */
+import { MADE_WITH } from "./signature.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../persistence/database.ts";
 import { hideSecrets } from "../telemetry/secrets.ts";
@@ -18,6 +19,7 @@ export function createBackup(catalog: Catalog, version: string, nowMs: number) {
     items: Object.fromEntries(KINDS.map(kind => [kind, catalog.list(kind).map(({ id, body }) => ({ id, body }))])),
     projects: catalog.projects().map(({ createdAt, updatedAt, ...project }) => project),
     modules: catalog.modules().map(({ createdAt, ...module }) => module),
+    ...MADE_WITH,
   };
   // Records from before the texts were checked on saving may still carry one.
   const clean = JSON.parse(JSON.stringify(file), (_, value) => typeof value === "string" ? hideSecrets(value) : value) as typeof file;

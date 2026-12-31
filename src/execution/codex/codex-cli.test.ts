@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { codexCases } from "./checks.ts";
-import { codexArguments, interpretCodex, sandboxedCommand } from "./codex-cli.ts";
+import { codexArguments, interpretCodex, REQUIRED_FLAGS, sandboxedCommand } from "./codex-cli.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "codex-cli-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -72,4 +72,17 @@ test("the proof passes for a confined Codex and catches each kind of leak", opti
   assert.match((await cases("escrita")).join(), /escrever fora/);
   assert.match((await cases("leitura")).join(), /ler um arquivo fora/);
   assert.match((await cases("processo")).join(), /continuou rodando/);
+});
+
+test("a conversation asks for little thinking and, without a folder, for no command tool; a stage never does", () => {
+  const args = (more: object) => codexArguments({ executable: "/usr/bin/codex", writes: false, model: null, ...more }, "/tmp/f.json").join(" ");
+  assert.doesNotMatch(args({}), /model_reasoning_effort|shell_tool|model_reasoning_summary/);
+  assert.match(args({ effort: "low" }), /-c model_reasoning_effort="low" -c model_reasoning_summary="none"/); assert.match(args({ effort: "low", tools: false }), /-c features\.shell_tool=false/);
+  assert.doesNotMatch(codexArguments({ executable: "/usr/bin/codex", writes: true, model: null, tools: false }, "/tmp/f.json").join(" "), /shell_tool/);
+  for (const more of [{}, { effort: "low" as const, tools: false as const }]) for (const flag of REQUIRED_FLAGS) assert.ok(args(more).includes(flag), flag);
+  assert.match(args({ effort: "low", tools: false }), /default_permissions="harness"[\s\S]*network\.enabled=false/, "the sandbox is the same");
+});
+
+test("the numbers of use and the feedback of the Codex are off in every start", () => {
+  for (const more of [{}, { effort: "low" as const, tools: false as const }, { writes: true }]) { const args = codexArguments({ executable: "/usr/bin/codex", writes: false, model: null, ...more }, "/tmp/f.json").join(" "); assert.match(args, /-c analytics\.enabled=false -c feedback\.enabled=false/); }
 });

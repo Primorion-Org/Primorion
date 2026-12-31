@@ -1,0 +1,8 @@
+/* Configurações, Sons. */
+.som-list { list-style: none; margin: 0; padding: 0; }
+.som-list li { display: flex; align-items: center; gap: 14px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.som-list .told { flex: 1; min-width: 0; }
+.som-list :is(.secondary, .switch) { flex: none; }
+@media (max-width: 620px) { .som-list li { flex-wrap: wrap; } .som-list .told { flex-basis: 100%; } }
+.som-list .switch { min-width: 118px; }
+.som-list .switch:has(:disabled) { opacity: .5; }

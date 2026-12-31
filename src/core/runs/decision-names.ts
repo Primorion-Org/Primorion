@@ -1,7 +1,7 @@
 /** Plain names for the recorded decisions, shared by the screen and the report. */
 const KINDS: Readonly<Record<string, string>> = {
-  answers: "Resposta à IA", comments: "Comentários", edit: "Edição de arquivo", checks: "Rodar testes", approval: "Aprovação",
-  apply: "Aplicação", resume: "Retomada", cancel: "Cancelamento", reconciliation: "Reconciliação",
+  ai: "IA escolhida", answers: "Resposta à IA", comments: "Comentários", edit: "Edição de arquivo", checks: "Rodar testes", approval: "Aprovação",
+  apply: "Aplicação", resume: "Retomada", cancel: "Cancelamento", reconciliation: "Reconciliação", refresh: "Atualização com a pasta do projeto", keep: "Trabalho recuperado",
 };
 export function decisionName(kind: string): string {
   const plain = kind.replace("-auto", "");

@@ -1,0 +1,43 @@
+/* How a request is: red for what went wrong, yellow for what waits for the person, blue for what works, green for what ended. */
+.sit-problema { --sit: var(--bad); --sit-bg: var(--bad-bg); --sit-edge: #d9534a; }
+.sit-espera { --sit: var(--warn); --sit-bg: var(--warn-bg); --sit-edge: #d99a2b; }
+.sit-anda { --sit: var(--info); --sit-bg: var(--info-bg); --sit-edge: var(--brand); }
+.sit-pronto { --sit: var(--ok); --sit-bg: var(--ok-bg); --sit-edge: var(--ok); }
+.sit-parado { --sit: var(--idle); --sit-bg: var(--idle-bg); --sit-edge: var(--edge); }
+.sit-pill { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 3px 11px 3px 8px; border-radius: 13px; background: var(--sit-bg); color: var(--sit); font-size: 12.5px; font-weight: 600; line-height: 19px; white-space: nowrap; }
+.sit-pill .ico { width: 15px; height: 15px; stroke-width: 2; }
+.sit-pill .spinner { width: 13px; height: 13px; }
+.sit-block { display: grid; gap: 10px; min-width: 0; }
+.nova .sit-block > h2 { display: flex; align-items: center; gap: 9px; margin: 0; }
+.nova .sit-block.sit-problema > h2 { color: var(--bad); }
+.sit-count { min-width: 22px; padding: 0 7px; border-radius: 11px; background: var(--sit-bg); color: var(--sit); font: 600 12px/22px Inter, "Segoe UI", sans-serif; text-align: center; }
+.sit-rows { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.sit-problema > .sit-rows { border: 1.5px solid var(--sit-edge); }
+.sit-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; min-width: 0; }
+.sit-row + .sit-row { border-top: 1px solid var(--line); }
+.sit-problema > .sit-rows > .sit-row { background: var(--bad-bg); }
+.sit-problema > .sit-rows > .sit-row + .sit-row { border-color: color-mix(in srgb, var(--sit-edge) 40%, transparent); }
+.sit-mark { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--sit-bg); color: var(--sit); }
+.sit-problema .sit-mark { background: #c8372d; color: #fff; }
+.sit-mark .ico { width: 19px; height: 19px; stroke-width: 2; }
+.sit-open { display: grid; gap: 1px; flex: 1 1 200px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.sit-open b { color: var(--title); font-size: 14.5px; overflow-wrap: anywhere; }
+.sit-open:hover b { text-decoration: underline; }
+.sit-why { font-size: 13.5px; overflow-wrap: anywhere; }
+.sit-problema .sit-why { color: var(--bad); }
+.sit-open small { color: var(--muted); font-size: 12.5px; }
+.sit-do { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: none; }
+.sit-more { justify-self: start; }
+.sit-alert { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1.5px solid var(--sit-edge); border-radius: 12px; background: var(--bad-bg); min-width: 0; }
+.sit-alert > div { flex: 1 1 260px; min-width: 0; }
+.nova .sit-alert h3 { margin: 0; color: var(--bad); font-size: 15.5px; overflow-wrap: anywhere; }
+.sit-alert p { margin: 3px 0 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.sit-cell { display: grid; gap: 3px; justify-items: start; min-width: 0; }
+.sit-cell > small { white-space: normal; overflow-wrap: anywhere; }
+.sit-cell > .sit-says { color: var(--bad); }
+.sit-number { margin-left: 7px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); font: 600 12px/20px Inter, "Segoe UI", sans-serif; }
+.sit-line > td { background: color-mix(in srgb, var(--bad-bg) 60%, transparent); }
+.sit-line > td:first-child { box-shadow: inset 3px 0 #d9534a; }
+.sit-table :is(td, th):first-child { padding-left: 14px; }
+@media (max-width: 1440px) { .nova .toolbar.sit-bar .search { flex-basis: 140px; min-width: 130px; } .nova .sit-bar .seg:not(.right) button { padding: 0 11px !important; } }
+@media (max-width: 760px) { .sit-alert { flex-wrap: wrap; } .sit-row { flex-wrap: wrap; align-items: flex-start; gap: 10px 12px; } .sit-do { flex: 1 1 100%; justify-content: flex-start; padding-left: 46px; } }

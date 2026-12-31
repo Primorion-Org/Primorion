@@ -410,9 +410,11 @@ Section Install
   File "${MAINBINARYSRCPATH}"
 
   ; Copy resources
+  SetDetailsPrint none
   {{#each resources_dirs}}
     CreateDirectory "$INSTDIR\\{{this}}"
   {{/each}}
+  SetDetailsPrint both
   {{#each resources}}
     File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
   {{/each}}

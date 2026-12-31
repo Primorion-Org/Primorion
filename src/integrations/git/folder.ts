@@ -10,8 +10,8 @@ import path from "node:path";
 import { isSecretFile } from "../../telemetry/secret-files.ts";
 import { git, gitBytes, GitError, IDENTITY } from "./workspace.ts";
 
-/** Never copied, so never sent to a provider. A .gitignore in the folder adds to this. */
-const EXCLUDED = ["node_modules/", "[Bb]in/", "[Oo]bj/", ".vs/", ".env", ".env.*", "!.env.example", "*.pfx", "*.p12", "*.pem", "*.key", "id_rsa*", "id_ed25519*", ".obsidian/workspace*.json", "Thumbs.db", "desktop.ini", ""].join("\n");
+/** Never copied, so never sent to a provider. A .gitignore in the folder adds to this, and files of credentials stay out by `isSecretFile`. */
+const EXCLUDED = ["node_modules/", "[Bb]in/", "[Oo]bj/", ".vs/", ".obsidian/workspace*.json", "Thumbs.db", "desktop.ini", ""].join("\n");
 /** Files keep their exact bytes, and no filter program of the computer runs. */
 const ATTRIBUTES = "* -text -filter -ident !working-tree-encoding\n";
 const NONE = /^0+$/;
@@ -19,8 +19,8 @@ const NONE = /^0+$/;
 export const isPlainFolder = (root: string) => !existsSync(path.join(root, ".git"));
 const blobId = (bytes: Buffer) => createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 
-/** Records the folder as it is now. Returns the private repository, whose HEAD is that record. */
-export async function snapshotFolder(root: string, repository: string): Promise<void> {
+/** Records the folder as it is now in the private repository, whose HEAD is that record. Gives back the files of credentials that stayed out, to be shown. */
+export async function snapshotFolder(root: string, repository: string): Promise<readonly string[]> {
   if (!existsSync(path.join(repository, ".git", "HEAD"))) {
     mkdirSync(repository, { recursive: true });
     await git(repository, ["init", "-b", "pasta", "--object-format=sha1"]);
@@ -29,36 +29,48 @@ export async function snapshotFolder(root: string, repository: string): Promise<
   mkdirSync(path.join(store, "info"), { recursive: true });
   writeFileSync(path.join(store, "info", "exclude"), EXCLUDED);
   writeFileSync(path.join(store, "info", "attributes"), ATTRIBUTES);
-  const index = path.join(store, `leitura-${randomUUID()}`);
+  // Until 0.36 what was left out had already been read, and stayed here loose. Once, and only what nothing points to.
+  const cleaned = path.join(store, "sem-sobras");
+  if (!existsSync(cleaned)) { await git(repository, ["prune", "--expire=1.hour.ago"]).catch(() => {}); writeFileSync(cleaned, ""); }
+  const index = path.join(store, `leitura-${randomUUID()}`), left = `${index}.fora`, here = [`--git-dir=${store}`, `--work-tree=${root}`];
   try {
-    await git(root, [`--git-dir=${store}`, `--work-tree=${root}`, "add", "-A"], { GIT_INDEX_FILE: index });
-    // The rules above lose to a .gitignore that re-includes a file, so the record itself is checked.
+    // Found before anything is read: Git keeps the content of a file from the moment it is added, also if it leaves later.
+    const apart = (await git(root, [...here, "ls-files", "-z", "--others", "--exclude-standard"], { GIT_INDEX_FILE: index }, 256 * 1024 * 1024)).split("\0").filter(f => f && isSecretFile(f));
+    writeFileSync(left, [".", ...apart.map(f => `:(exclude,literal)${f}`)].join("\0"));
+    await git(root, [...here, "add", "-A", `--pathspec-from-file=${left}`, "--pathspec-file-nul"], { GIT_INDEX_FILE: index });
+    // One may have been created in the meantime, so the record itself is checked.
     const secret = (await git(repository, ["ls-files", "-z"], { GIT_INDEX_FILE: index })).split("\0").filter(f => f && isSecretFile(f));
     for (let i = 0; i < secret.length; i += 200) await git(repository, ["update-index", "--force-remove", "--", ...secret.slice(i, i + 200)], { GIT_INDEX_FILE: index });
     const nested = (await git(repository, ["ls-files", "-s", "-z"], { GIT_INDEX_FILE: index })).split("\0").filter(l => l.startsWith("160000 ")).map(l => l.split("\t")[1]);
     if (nested.length) throw new GitError(`A pasta contém outros repositórios Git: ${nested.slice(0, 5).join(", ")}. Cadastre cada um como um projeto.`);
     const tree = (await git(repository, ["write-tree"], { GIT_INDEX_FILE: index })).trim();
     const parent = (await git(repository, ["rev-parse", "--verify", "-q", "HEAD"]).catch(() => "")).trim();
-    if (parent && (await git(repository, ["rev-parse", "HEAD^{tree}"])).trim() === tree) return;
+    if (parent && (await git(repository, ["rev-parse", "HEAD^{tree}"])).trim() === tree) return apart;
     const commit = (await git(repository, [...IDENTITY, "commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", "Cópia da pasta do projeto"])).trim();
     await git(repository, ["update-ref", "refs/heads/pasta", commit]);
-  } finally { rmSync(index, { force: true }); rmSync(`${index}.lock`, { force: true }); }
+    return apart;
+  } finally { rmSync(left, { force: true }); rmSync(index, { force: true }); rmSync(`${index}.lock`, { force: true }); }
 }
 
 export type FolderResult = Readonly<{ root: string; repository: string; base: string; candidate: string }>;
 /**
  * Copies an approved result to the folders. Every file of all of them is
  * compared first: if any changed since the run started, nothing is written
- * anywhere. Repeating it is harmless.
+ * anywhere, unless the person asked for the rest without them. Repeating it is harmless.
  */
-export async function applyToFolders(results: readonly FolderResult[]): Promise<number> {
+export async function applyToFolders(results: readonly FolderResult[], rest = false): Promise<Readonly<{ count: number; left: readonly string[] }>> {
   const plans = [];
   for (const result of results) plans.push(await planChanges(result));
   const conflicts = plans.flatMap(p => p.conflicts);
-  if (conflicts.length) throw new GitError(`Estes arquivos mudaram na sua pasta depois do início da execução: ${conflicts.slice(0, 8).join(", ")}${conflicts.length > 8 ? ` e mais ${conflicts.length - 8}` : ""}. Nada foi alterado.`);
+  if (conflicts.length && !rest) throw new GitError(`Estes arquivos mudaram na sua pasta depois do início do pedido: ${conflicts.slice(0, 8).join(", ")}${conflicts.length > 8 ? ` e mais ${conflicts.length - 8}` : ""}. Nada foi alterado.`);
   for (const plan of plans) standing(plan.root);
   for (const plan of plans) writeChanges(plan);
-  return plans.reduce((n, p) => n + p.removed.length + p.written.size, 0);
+  return { count: plans.reduce((n, p) => n + p.removed.length + p.written.size, 0), left: conflicts };
+}
+/** What applying would find now. Writes nothing. */
+export async function previewFolder(result: FolderResult): Promise<Readonly<{ files: number; conflicts: readonly string[] }>> {
+  const plan = await planChanges(result);
+  return { files: plan.removed.length + plan.written.size + plan.conflicts.length, conflicts: plan.conflicts };
 }
 
 /** The registered folder itself, never a link or junction put in its place, nor in a folder above it. */
@@ -91,11 +103,12 @@ async function planChanges({ root, repository, base, candidate }: FolderResult) 
     const current = !stat ? null : stat.isFile() ? blobId(readFileSync(file)) : "other";
     const wanted = NONE.test(newSha) ? null : newSha;
     if (!blocked && current === wanted) continue;
-    if (blocked || current !== (NONE.test(oldSha) ? null : oldSha)) conflicts.push(name);
+    // A result never takes a file of credentials away from the project.
+    if (blocked || (wanted === null && isSecretFile(name)) || current !== (NONE.test(oldSha) ? null : oldSha)) conflicts.push(name);
     else changes.push({ file, sha: newSha });
   }
   const written = new Map<string, Buffer>();
-  if (!conflicts.length) for (const c of changes) if (!NONE.test(c.sha)) written.set(c.file, await gitBytes(repository, ["cat-file", "blob", c.sha]));
+  for (const c of changes) if (!NONE.test(c.sha)) written.set(c.file, await gitBytes(repository, ["cat-file", "blob", c.sha]));
   return { root, conflicts, written, removed: changes.filter(c => NONE.test(c.sha)).map(c => c.file) };
 }
 

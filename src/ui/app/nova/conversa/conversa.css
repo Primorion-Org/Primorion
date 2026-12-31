@@ -1,0 +1,12 @@
+/* What the pieces of the conversation have besides chat.css, in the places that are not the Início. */
+/* Why the field cannot send now: one line above it, in every place. */
+.cnv-why { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.45; color: var(--warn); } .cnv-why .ico { flex: none; width: 16px; height: 16px; margin-top: 1px; } .cnv-why span { min-width: 0; overflow-wrap: anywhere; }
+/* Inside an open request: from the tabs to the foot. */
+.cnv-run { height: max(380px, calc(100dvh - var(--bar, 0px) - var(--ped-foot, 68px) - 162px)); } .cnv-run footer > small { text-wrap: balance; }
+.cnv-stage { display: grid; gap: 8px; } .cnv-stage > * { min-width: 0; overflow-wrap: anywhere; }
+/* Only the field, at the foot of a project. */
+.cnv-only { flex: 1; min-width: 0; display: grid; gap: 8px; } .cnv-only button { white-space: nowrap; } .nova .cnv-only .talk2-box > button { height: 38px; padding-block: 0; }
+@media (max-width: 760px) { .cnv-only .talk2-box { flex-wrap: wrap; justify-content: flex-end; } .cnv-only textarea { flex-basis: 100%; } .cnv-going { flex-wrap: wrap; } }
+/* Out of a conversation: the wait and its Parar side by side. */
+.cnv-going { display: flex; align-items: flex-start; gap: 14px; } .cnv-going > .secondary { flex: none; }
+.cnv-own { width: 100%; margin-top: 8px; }

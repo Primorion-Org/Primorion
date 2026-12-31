@@ -4,53 +4,122 @@
  * or pushed. A worktree separates changes, it is not a security sandbox.
  */
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { reducedEnvironment } from "../../execution/supervisor/supervisor.ts";
 import { emptyTemplate, MAX_CHECKED, newSecrets } from "../../core/runs/credential-check.ts";
-import { isPrivateFile, isSecretFile, isTemplate } from "../../telemetry/secret-files.ts";
+import { isSecretFile, isTemplate } from "../../telemetry/secret-files.ts";
 import { redactSecrets } from "../../telemetry/secrets.ts";
 
-export class GitError extends Error {}
+/** `code` and `stdout` are there when Git ran and answered no, as in a conflict. */
+export class GitError extends Error { code?: unknown; stdout?: string; }
 
 /** Repository hooks and file watchers are programs; none of them runs here. The path never exists, also in Git for Windows. */
-const SAFE = ["-c", "core.longpaths=true", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false"];
+export const SAFE = ["-c", "core.longpaths=true", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false", "-c", "merge.verifySignatures=false"];
 export const IDENTITY = ["-c", "user.name=Primorion", "-c", "user.email=agent-harness@localhost"];
 
 export const git = async (cwd: string, args: readonly string[], env: NodeJS.ProcessEnv = {}, maxBuffer = 16 * 1024 * 1024): Promise<string> =>
   (await gitBytes(cwd, args, env, maxBuffer)).toString("utf8");
-export function gitBytes(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv = {}, maxBuffer = 64 * 1024 * 1024): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    execFile("git", [...SAFE, ...args], {
+export async function gitBytes(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv = {}, maxBuffer = 64 * 1024 * 1024): Promise<Buffer> {
+  const { error, stdout, stderr } = await start(cwd, args, { ...env, ...await withoutFilters(cwd, args) }, maxBuffer);
+  if (error) throw Object.assign(new GitError(redactSecrets((stderr.toString("utf8") || error.message).trim().split("\n").slice(0, 3).join(" ").slice(0, 500))), { code: error.code, stdout: stdout.toString("utf8") });
+  return stdout;
+}
+/** Windows looks for a program first in the folder where it works, which here is a project of anyone. This turns that off, also for what Git itself opens. */
+process.env.NoDefaultCurrentDirectoryInExePath = "1";
+let known = "";
+const isFile = (file: string) => { try { return statSync(file).isFile(); } catch { return false; } };
+/** The Git installed in the computer, by its whole path, and never one that is inside the folder where it will work. */
+export function locateGit(cwd: string, windows = process.platform === "win32"): string | null {
+  const outside = (file: string) => { const way = path.relative(cwd, file); return way.startsWith("..") || path.isAbsolute(way); };
+  if (known && outside(known) && isFile(known)) return known;
+  const folders = (process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(p => path.isAbsolute(p));
+  known = folders.map(f => path.join(f, windows ? "git.exe" : "git")).find(f => outside(f) && isFile(f)) ?? "";
+  return known || null;
+}
+type Answer = Readonly<{ error: (Error & { code?: unknown }) | null; stdout: Buffer; stderr: Buffer }>;
+function start(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, maxBuffer: number): Promise<Answer> {
+  const program = locateGit(cwd);
+  if (!program) return Promise.reject(new GitError("Não encontrei o Git neste computador (ENOENT). Instale pelo Diagnóstico."));
+  return new Promise(done => {
+    execFile(program, [...SAFE, ...args], {
       cwd, maxBuffer, timeout: 120_000, windowsHide: true, encoding: "buffer",
-      env: { ...reducedEnvironment(), ...env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" },
-    }, (error, stdout, stderr) => {
-      if (error) reject(new GitError(redactSecrets((stderr.toString("utf8") || error.message).trim().split("\n").slice(0, 3).join(" ").slice(0, 500))));
-      else resolve(stdout);
-    });
+      env: { ...reducedEnvironment(), NoDefaultCurrentDirectoryInExePath: "1", ...env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" },
+    }, (error, stdout, stderr) => done({ error, stdout, stderr }));
   });
 }
 
-export type RepositoryState = Readonly<{ status: "ready" | "no-commits" | "not-a-repository" | "inside-another"; branch: string | null; dirty: boolean }>;
+/** Commands that pass the files through the filters of the settings. */
+const FILTERED = new Set(["status", "add", "reset", "worktree", "commit", "rm", "checkout-index", "checkout", "read-tree", "merge", "merge-tree", "stash", "clean"]);
+const LFS = /^git-lfs (?:clean -- %f|smudge (?:--skip )?-- %f|filter-process(?: --skip)?)$/;
+/** What Git does by itself with two versions of a text. */
+const PLAIN_MERGE = "git merge-file --marker-size=%L %A %O %B";
+/** The settings kept inside a repository, or in the one behind a copy. Null when they are not where they usually are. */
+function ownSettings(cwd: string): string | null {
+  try {
+    let store = path.join(cwd, ".git");
+    if (lstatSync(store).isFile()) { const there = path.resolve(cwd, /^gitdir: (.+)$/m.exec(readFileSync(store, "utf8"))![1]!.trim()); store = path.resolve(there, readFileSync(path.join(there, "commondir"), "utf8").trim()); }
+    return readFileSync(path.join(store, "config"), "utf8");
+  } catch { return null; }
+}
+/**
+ * A filter is a program that Git runs on the files. One written in the settings of the project came with its folder, and would
+ * run just by looking at it: it is switched off here. So is a program that joins two versions. The ones of the computer stay, and Git LFS too.
+ */
+export async function withoutFilters(cwd: string, args: readonly string[]): Promise<NodeJS.ProcessEnv> {
+  if (!FILTERED.has(args.find((a, i) => !a.startsWith("-") && args[i - 1] !== "-c") ?? "")) return {};
+  const text = ownSettings(cwd);
+  if (text !== null && !/\[\s*(?:filter|merge|include)|worktreeconfig/i.test(text)) return {};
+  const { error, stdout, stderr } = await start(cwd, ["config", "--show-scope", "--null", "--get-regexp", "^(filter\\..*\\.(clean|smudge|process)|merge\\..*\\.driver)$"], {}, 1024 * 1024);
+  if (error && error.code !== 1 && !/not in a git directory/i.test(stderr.toString("utf8"))) throw new GitError("Não consegui conferir as configurações do Git deste projeto. Atualize o Git pelo Diagnóstico e tente de novo.");
+  const parts = stdout.toString("utf8").split("\0"), off = new Map<string, string>();
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const cut = parts[i + 1]!.indexOf("\n"), key = cut < 0 ? parts[i + 1]! : parts[i + 1]!.slice(0, cut), value = cut < 0 ? "" : parts[i + 1]!.slice(cut + 1), name = key.slice("filter.".length, key.lastIndexOf("."));
+    if (!["local", "worktree"].includes(parts[i]!) || LFS.test(value)) continue;
+    if (key.startsWith("merge.")) { off.set(key, PLAIN_MERGE); continue; }
+    for (const kind of ["clean", "smudge", "process"]) off.set(`filter.${name}.${kind}`, "");
+    off.set(`filter.${name}.required`, "false");
+  }
+  return Object.fromEntries([["GIT_CONFIG_COUNT", String(off.size)], ...[...off].flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${i}`, key], [`GIT_CONFIG_VALUE_${i}`, value]])]);
+}
+
+export type RepositoryState = Readonly<{ status: "ready" | "no-commits" | "not-a-repository" | "inside-another"; branch: string | null; dirty: boolean; /** Files of credentials that this repository keeps. They stay out of the copies. */ secrets?: readonly string[] }>;
 export async function inspectRepository(root: string): Promise<RepositoryState> {
   if (!existsSync(path.join(root, ".git"))) {
     const outer = await git(root, ["rev-parse", "--show-toplevel"]).catch(() => null);
     return { status: outer ? "inside-another" : "not-a-repository", branch: null, dirty: false };
   }
   const branch = (await git(root, ["symbolic-ref", "--short", "-q", "HEAD"]).catch(() => "")).trim() || null;
-  const dirty = (await git(root, ["status", "--porcelain"])).trim() !== "";
+  const dirty = (await git(root, ["status", "--porcelain", "--ignore-submodules=dirty"])).trim() !== "";
   const head = await git(root, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
-  return { status: head ? "ready" : "no-commits", branch, dirty };
+  return { status: head ? "ready" : "no-commits", branch, dirty, ...(head ? { secrets: (await listed(root)).filter(isSecretFile) } : {}) };
 }
 
-/** First commit of a new project folder, on explicit request. */
-export async function initializeRepository(root: string): Promise<void> {
+const listed = async (folder: string, ...more: string[]) => (await git(folder, ["ls-files", "-z", ...more], {}, 256 * 1024 * 1024)).split("\0").filter(Boolean);
+/** A few at a time: Windows limits the size of a command. */
+async function each(names: readonly string[], work: (some: readonly string[]) => Promise<unknown>): Promise<void> { for (let i = 0; i < names.length; i += 100) await work(names.slice(i, i + 100)); }
+
+/** First commit of a new project folder, on explicit request. Files of credentials stay out of it, in the .gitignore, and are given back to be shown. */
+export async function initializeRepository(root: string, /** Who signs it: the person, when it is the person who begins. */ who: readonly string[] = IDENTITY): Promise<readonly string[]> {
   const state = await inspectRepository(root);
   if (state.status === "ready") throw new GitError("A pasta já é um repositório com commits.");
   if (state.status === "inside-another") throw new GitError("A pasta fica dentro de outro repositório. Escolha uma pasta separada.");
   if (state.status === "not-a-repository") await git(root, ["init", "-b", "main"]);
+  const rules = path.join(root, ".gitignore");
+  // Found before anything is added: Git keeps the content of a file from the moment it is added, also if it leaves later.
+  const secret = [...new Set([...await listed(root, "--others", "--exclude-standard"), ...await listed(root)])].filter(isSecretFile);
+  if (secret.length) {
+    if (lstatSync(rules, { throwIfNoEntry: false })?.isFile() === false) throw new GitError("O .gitignore desta pasta não é um arquivo comum, e sem ele as senhas iriam para o Git. Nada foi feito.");
+    const now = existsSync(rules) ? readFileSync(rules, "utf8") : "";
+    appendFileSync(rules, `${now && !now.endsWith("\n") ? "\n" : ""}${now ? "\n" : ""}# Podem guardar senhas. O Primorion deixou fora do Git.\n.env\n.env.*\n!.env.example\n${secret.map(f => `/${f.replace(/[\\*?[\]!# ]/g, "\\$&")}`).join("\n")}\n`);
+  }
   await git(root, ["add", "-A"]);
-  await git(root, [...IDENTITY, "commit", "--allow-empty", "-m", "Início do projeto"]);
+  // Another .gitignore, in a folder below, may bring one back.
+  await each((await listed(root)).filter(isSecretFile), some => git(root, ["rm", "--cached", "-q", "-f", "--", ...some.map(f => `:(literal)${f}`)]));
+  if ((await listed(root)).some(isSecretFile)) throw new GitError("Não consegui deixar os arquivos de senha fora do Git. Nenhum commit foi feito.");
+  await git(root, [...who, "commit", "--allow-empty", "-m", "Início do projeto"]);
+  return secret;
 }
 
 function plainText(bytes: Uint8Array): boolean {
@@ -64,6 +133,7 @@ const MAX_FILE = 64 * 1024 * 1024;
 
 export class Workspaces {
   private readonly directory: string;
+  get at(): string { return this.directory; }
   /** History of a project that is a plain folder, see folder.ts. */
   folderRepository(projectId: string): string { return path.join(this.directory, "_pastas", projectId); }
   constructor(directory: string) {
@@ -72,7 +142,7 @@ export class Workspaces {
   }
 
   /** Without a branch the copy is only a reference. */
-  async create(root: string, name: string, branch: string | null): Promise<Readonly<{ path: string; base: string }>> {
+  async create(root: string, name: string, branch: string | null): Promise<Readonly<{ path: string; base: string; /** Files of credentials of the project that are not in the copy. */ secrets: readonly string[] }>> {
     const state = await inspectRepository(root);
     if (state.status !== "ready") throw new GitError("O projeto precisa ser um repositório Git com ao menos um commit.");
     if (!lstatSync(path.join(root, ".git")).isDirectory()) throw new GitError("Vincule o repositório principal, não uma worktree ou submódulo.");
@@ -80,10 +150,76 @@ export class Workspaces {
     const folder = path.join(realpathSync.native(this.directory), name);
     if (existsSync(folder)) throw new GitError(`A pasta de trabalho já existe: ${folder}`);
     const base = (await git(root, ["rev-parse", "HEAD"])).trim();
-    const secret = (await git(root, ["ls-tree", "-r", "--name-only", "-z", base])).split("\0").filter(isPrivateFile);
-    if (secret.length) throw new GitError(`O Git deste projeto guarda ${secret.slice(0, 3).join(", ")}, e a IA leria o conteúdo. Coloque no .gitignore, rode “git rm --cached ${secret[0]}” e faça um commit. Se há senhas nele, troque-as: elas continuam no histórico.`);
-    await git(root, ["worktree", "add", ...(branch ? ["-b", branch] : ["--detach"]), folder, base]);
-    return { path: folder, base };
+    const secrets = (await git(root, ["ls-tree", "-r", "--name-only", "-z", base])).split("\0").filter(f => f && isSecretFile(f));
+    await git(root, ["worktree", "add", ...(secrets.length ? ["--no-checkout"] : []), ...(branch ? ["-b", branch] : ["--detach"]), folder, base]);
+    // The files are written only after the ones of credentials were marked: they are never on the disk of the copy, not even for a moment.
+    if (secrets.length) { await git(folder, ["read-tree", "HEAD"]); await this.hide(folder); await git(folder, ["checkout-index", "-a", "-f", "-q", "-u"]); }
+    return { path: folder, base, secrets };
+  }
+  /**
+   * Keeps the files of credentials of the project out of the folder of the copy. Git remembers them as they are, so the result
+   * neither changes nor removes them. Needed again whenever what Git remembers changes. What the agent wrote in their place goes away.
+   */
+  private async hide(folder: string): Promise<readonly string[]> {
+    const secret = (await listed(folder)).filter(isSecretFile);
+    await each(secret, some => git(folder, ["update-index", "--skip-worktree", "--", ...some]));
+    const written = new Set<string>();
+    for (const f of secret) {
+      // One step at a time, and never through a link: a folder of the copy that points to the project would lead to the file of the person.
+      const steps = f.split("/");
+      for (let i = 1; i <= steps.length; i++) {
+        const name = steps.slice(0, i).join("/"), stat = lstatSync(path.join(folder, ...steps.slice(0, i)), { throwIfNoEntry: false });
+        if (!stat) break;
+        if (i < steps.length && stat.isDirectory()) continue;
+        rmSync(path.join(folder, ...steps.slice(0, i)), { recursive: true, force: true });
+        written.add(name);
+        break;
+      }
+    }
+    return [...written];
+  }
+  /**
+   * The files of credentials in the result are always the ones of the project. The agent does not see them, so taking one out of
+   * Git, or committing without it, is never a decision about it, and joining that result would erase the file of the person.
+   */
+  private async keepSecrets(folder: string, from: string): Promise<Readonly<{ files: ReadonlySet<string>; changed: boolean }>> {
+    const entries = async (args: string[]) => new Map((await git(folder, args, {}, 256 * 1024 * 1024)).split("\0").filter(Boolean).map(l => { const cut = l.indexOf("\t"); return [l.slice(cut + 1), l.slice(0, cut)] as const; }).filter(([f]) => isSecretFile(f)));
+    const wanted = await entries(["ls-tree", "-r", "-z", from]);
+    const now = wanted.size ? await entries(["ls-files", "-s", "-z"]) : new Map<string, string>();
+    let changed = false;
+    for (const [file, about] of wanted) {
+      const [mode, kind, id] = about.split(" ") as [string, string, string];
+      if (kind !== "blob" || now.get(file) === `${mode} ${id} 0`) continue;
+      await git(folder, ["update-index", "--add", "--replace", "--cacheinfo", `${mode},${id},${file}`]);
+      changed = true;
+    }
+    return { files: new Set(wanted.keys()), changed };
+  }
+  /** The last point that the copy and the project have in common. */
+  private async common(folder: string, root: string): Promise<string> {
+    const at = (await git(root, ["rev-parse", "HEAD"])).trim();
+    return (await git(folder, ["merge-base", "HEAD", at]).catch(() => "")).trim() || "HEAD";
+  }
+
+  /**
+   * What a preparation that was cut in the middle left behind: the run was never told of it, so nobody worked there.
+   * The branch only goes when it holds nothing of its own.
+   */
+  async reclaim(root: string, name: string, branch: string | null): Promise<void> {
+    await this.erase({ folder: path.join(realpathSync.native(this.directory), name), root, branch: null });
+    if (branch && (await git(root, ["rev-list", "--count", `refs/heads/${branch}`, "--not", "HEAD"]).catch(() => "1")).trim() === "0") await git(root, ["branch", "-D", branch]).catch(() => {});
+  }
+  has(name: string): boolean { return existsSync(path.join(this.directory, name)); }
+  /** Removes a copy even when the project behind it moved or is gone. Never anything outside the folder of the copies. */
+  async erase({ folder, root, branch }: Copy): Promise<void> {
+    if (existsSync(folder)) {
+      const owner = realpathSync.native(this.directory), parent = path.dirname(realpathSync.native(folder));
+      if (parent !== owner && path.dirname(parent) !== owner) throw new GitError("Esta pasta não é uma cópia de trabalho do Primorion. Nada foi apagado.");
+      try { this.linked(folder, root); await git(root, ["worktree", "remove", "--force", folder]); } catch { rmSync(folder, { recursive: true, force: true, maxRetries: 3 }); }
+    }
+    if (!existsSync(path.join(root, ".git"))) return;
+    await git(root, ["worktree", "prune"]).catch(() => {});
+    if (branch) await git(root, ["branch", "-D", branch]).catch(() => {});
   }
 
   /** Folder that will hold the copies of a project with several folders. */
@@ -129,26 +265,74 @@ export class Workspaces {
     this.linked(folder, root);
     const expected = branch === null ? "HEAD" : `refs/heads/${branch}`;
     const found = (await git(folder, ["rev-parse", "--symbolic-full-name", "HEAD"])).trim();
-    if (found !== expected) throw new GitError(`A cópia de trabalho está em ${found === "HEAD" ? "um commit sem ramo" : `“${found.replace("refs/heads/", "")}”`}, e não ${branch === null ? "no commit de referência" : `no ramo desta execução, “${branch}”`}. Nada foi gravado nem desfeito. Volte ${folder} para ${branch === null ? "o commit original" : "o ramo certo"} e tente de novo.`);
+    if (found !== expected) throw new GitError(`A cópia de trabalho está em ${found === "HEAD" ? "um commit sem ramo" : `“${found.replace("refs/heads/", "")}”`}, e não ${branch === null ? "no commit de referência" : `no ramo deste pedido, “${branch}”`}. Nada foi gravado nem desfeito. Volte ${folder} para ${branch === null ? "o commit original" : "o ramo certo"} e tente de novo.`);
   }
 
   async head(copy: Copy): Promise<string> { await this.own(copy); const { folder } = copy; return (await git(folder, ["rev-parse", "HEAD"])).trim(); }
 
-  /** Commits everything the agent left. Null when nothing changed. */
-  async commit(copy: Copy, message: string): Promise<string | null> {
+  /** Commits everything the agent left. `id` is null when nothing changed, and `dropped` is what was left out for holding credentials. */
+  async commit(copy: Copy, message: string): Promise<Readonly<{ id: string | null; dropped: readonly string[] }>> {
     await this.own(copy); const { folder } = copy;
+    const { files: own } = await this.keepSecrets(folder, await this.common(folder, copy.root));
+    const hidden = await this.hide(folder);
     await git(folder, ["add", "-A"]);
-    if (!(await git(folder, ["status", "--porcelain"])).trim()) return null;
-    await this.keepClean(folder);
-    if (!(await git(folder, ["diff", "--cached", "--name-only"])).trim()) return null;
+    if (!(await git(folder, ["status", "--porcelain"])).trim()) return { id: null, dropped: hidden };
+    const dropped = [...hidden, ...await this.keepClean(folder, own)];
+    if (!(await git(folder, ["diff", "--cached", "--name-only"])).trim()) return { id: null, dropped };
     await this.own(copy);
     await git(folder, [...IDENTITY, "commit", "-m", message]);
-    return this.head(copy);
+    return { id: await this.head(copy), dropped };
+  }
+
+  /** Keeps the unfinished work of a refused stage in a commit apart, on no branch, without what could be a credential. Null when there is nothing to keep. */
+  async keep(copy: Copy, base: string, name: string): Promise<Readonly<{ commit: string; files: number }> | null> {
+    await this.own(copy); const { folder, root } = copy;
+    await this.hide(folder);
+    const index = path.join(root, ".git", `guardar-${randomUUID()}`), env = { GIT_INDEX_FILE: index };
+    try {
+      await git(folder, ["read-tree", "HEAD"], env);
+      await git(folder, ["add", "-A"], env);
+      let files = 0;
+      for (const change of await this.list(folder, ["--cached", base], env)) {
+        let safe = !change.link && !isSecretFile(change.path);
+        if (safe && change.after !== null) try {
+          const { before, after } = await this.both(folder, change);
+          safe = after!.length <= MAX_CHECKED && !newSecrets(before, after!) && !(isTemplate(change.path) && emptyTemplate(after!.toString("utf8")) !== null);
+        } catch { safe = false; }
+        if (safe) files++; else await git(folder, ["reset", "-q", "HEAD", "--", change.path], env);
+      }
+      if (!files) return null;
+      const tree = (await git(folder, ["write-tree"], env)).trim(), commit = (await git(folder, [...IDENTITY, "commit-tree", tree, "-p", base, "-m", "Trabalho de uma etapa desfeita"])).trim();
+      await git(folder, ["update-ref", `refs/primorion/desfeito/${name}`, commit]);
+      return { commit, files };
+    } finally { rmSync(index, { force: true }); rmSync(`${index}.lock`, { force: true }); }
+  }
+  /** The kept work of one run. */
+  async forget(root: string, run: string): Promise<void> {
+    if (existsSync(path.join(root, ".git"))) for (const ref of (await git(root, ["for-each-ref", "--format=%(refname)", "refs/primorion/desfeito"]).catch(() => "")).split("\n")) if (ref.startsWith(`refs/primorion/desfeito/${run}-`)) await git(root, ["update-ref", "-d", ref]).catch(() => {});
+  }
+  /** Puts kept work back in the folder. Not committed yet. */
+  async take(copy: Copy, commit: string): Promise<void> { await this.own(copy); await git(copy.folder, ["read-tree", "--reset", "-u", commit]); await this.hide(copy.folder); }
+
+  /** Joins what the project has now into the copy, and returns the files where both changed the same place. The marks stay in them, for the agent to solve. */
+  async bring(copy: Copy, from: string): Promise<readonly string[]> {
+    await this.own(copy); const { folder } = copy;
+    const joining = async () => (await git(folder, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).catch(() => "")).trim() !== "";
+    let conflicts: string[] = [];
+    try { await git(folder, [...IDENTITY, "merge", "--no-ff", "--no-commit", from]); }
+    catch (error) {
+      if (!await joining()) throw error;
+      conflicts = (await git(folder, ["diff", "--name-only", "--diff-filter=U", "-z"])).split("\0").filter(Boolean);
+    }
+    if (await joining()) { await git(folder, ["add", "-A"]); await git(folder, [...IDENTITY, "commit", "-m", "Junta a pasta atual do projeto"]); }
+    if ((await this.keepSecrets(folder, from)).changed) await git(folder, [...IDENTITY, "commit", "-m", "Mantém os arquivos de senha do projeto"]);
+    await this.hide(folder);
+    return conflicts;
   }
 
   /** What changed, as Git recorded it. A side is null only when Git says that there is no file there. */
-  private async list(folder: string, args: readonly string[]): Promise<Change[]> {
-    const raw = (await git(folder, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff", "--ignore-submodules=none", ...args], {}, MAX_FILE)).split("\0").filter(Boolean);
+  private async list(folder: string, args: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<Change[]> {
+    const raw = (await git(folder, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff", "--ignore-submodules=none", ...args], env, MAX_FILE)).split("\0").filter(Boolean);
     const found: Change[] = [];
     for (let i = 0; i + 1 < raw.length; i += 2) {
       const [oldMode, newMode, before, after] = raw[i]!.slice(1).split(" ") as [string, string, string, string];
@@ -170,15 +354,15 @@ export class Workspaces {
   }
 
   /** What is about to be recorded, without credentials: a commit keeps them forever, even if a later one removes the file. */
-  private async keepClean(folder: string): Promise<void> {
-    const exposed: string[] = [];
+  private async keepClean(folder: string, own: ReadonlySet<string>): Promise<string[]> {
+    const exposed: string[] = [], dropped: string[] = [];
     for (const change of await this.list(folder, ["--cached"])) {
       const name = change.path;
-      if (change.after === null) continue;
+      if (change.after === null || own.has(name)) continue;
       if (isSecretFile(name) && change.before === null && !change.link) {
         await git(folder, ["rm", "--cached", "-q", "--", `:(literal)${name}`]);
         rmSync(path.join(folder, ...name.split("/")), { force: true });
-        this.dropped.push(name);
+        dropped.push(name);
         continue;
       }
       const content = await this.both(folder, change), { before } = content;
@@ -189,20 +373,19 @@ export class Workspaces {
         writeFileSync(path.join(folder, ...name.split("/")), clean);
         await git(folder, ["add", "--", `:(literal)${name}`]);
         after = Buffer.from(clean);
-        this.dropped.push(`valores preenchidos em ${name}`);
+        dropped.push(`valores preenchidos em ${name}`);
       }
       if (newSecrets(before, after)) exposed.push(name);
     }
     if (exposed.length) throw new GitError(`Parece haver uma credencial de verdade em ${exposed.slice(0, 5).join(", ")}. Nada foi gravado.`);
+    return dropped;
   }
-  private dropped: string[] = [];
-  /** What the last commits left out for holding credentials. Reading it empties the list. */
-  takeDropped(): string[] { return this.dropped.splice(0); }
 
   /** Exactly the last commit: ignored files, which no one sees in the changes, go too. */
   async pristine(copy: Copy): Promise<void> {
     await this.own(copy); const { folder } = copy;
     await git(folder, ["reset", "--hard", "HEAD"]);
+    await this.hide(folder);
     await git(folder, ["clean", "-ffdx"]);
     if ((await git(folder, ["status", "--porcelain", "--ignored"])).trim()) throw new GitError("Não foi possível limpar a cópia de trabalho antes dos testes.");
   }
@@ -214,12 +397,13 @@ export class Workspaces {
     return !!source && /(^|\/)\.gitignore$/.test(source) && !rule!.startsWith("!");
   }
   /** Undoes commits of a stage whose result was refused. */
-  async rewind(copy: Copy, commit: string): Promise<void> { await this.own(copy); const { folder } = copy; await git(folder, ["reset", "--hard", commit]); await git(folder, ["clean", "-fd"]); }
+  async rewind(copy: Copy, commit: string): Promise<void> { await this.own(copy); const { folder } = copy; await git(folder, ["reset", "--hard", commit]); await this.hide(folder); await git(folder, ["clean", "-fd"]); }
 
   /** Back to the last commit. Ignored files, such as installed packages, stay. */
   async restore(copy: Copy): Promise<void> {
     await this.own(copy); const { folder } = copy;
     await git(folder, ["reset", "--hard", "HEAD"]);
+    await this.hide(folder);
     await git(folder, ["clean", "-fd"]);
   }
 

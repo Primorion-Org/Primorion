@@ -1,13 +1,12 @@
 /** Credentials never belong to the result: real values live in `.env`, which only the operator fills. */
-import { secretsIn } from "../../telemetry/secrets.ts";
+import { PLACEHOLDER, secretsIn } from "../../telemetry/secrets.ts";
 import { isSecretFile, isTemplate } from "../../telemetry/secret-files.ts";
 import type { ChangedFile } from "./document-check.ts";
 
 export const CREDENTIAL_CHECK = "harness:credenciais";
 /** A larger file is refused instead of accepted without a look. */
 export const MAX_CHECKED = 20_000_000;
-const SECRET_NAME = /^(\s*(?:export\s+)?([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|ACCESS_KEY|PRIVATE_KEY|API_KEY)[A-Z0-9_]*)\s*=[ \t]*)(["']?)([^\s"'#]+)\3/gim;
-const PLACEHOLDER = /^(?:<.*>|\$\{.*\}|x{3,}|\*{3,}|\.{3}|.*(?:your|seu|sua|change|troque|preencha|example|exemplo|placeholder).*)$/i;
+const SECRET_NAME = /^([ \t]{0,40}(?:export[ \t]{1,10})?([A-Z0-9_]{0,60}(?:PASSWORD|PASSWD|SECRET|TOKEN|ACCESS_KEY|PRIVATE_KEY|API_KEY)[A-Z0-9_]{0,60})[ \t]{0,40}=[ \t]{0,40})(["']?)([^\s"'#]+)\3/gim;
 const filled = (value: string) => value.length >= 6 && !PLACEHOLDER.test(value);
 
 /** Credentials that the new version of a file has and the old one did not. */

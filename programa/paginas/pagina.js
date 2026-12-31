@@ -15,7 +15,7 @@ const show = () => {
   document.documentElement.dataset.mover = move === "still" || (move === "auto" && matchMedia("(prefers-reduced-motion: reduce)").matches) ? "still" : "on";
   document.documentElement.dataset.theme = theme;
   document.body.className = ending ? "desligando" : "";
-  document.getElementById("titulo").textContent = stuck ? "A atualização não terminou" : failed ? "Não consegui abrir o Primorion" : updating ? "Atualizando o Primorion…" : ending ? "Desligando o Primorion…" : "Abrindo o Primorion…";
+  document.getElementById("titulo").textContent = stuck ? "A atualização não terminou" : failed ? "Não consegui abrir o Primorion" : updating ? "Atualizando o Primorion…" : ending ? "Encerrando o Primorion…" : "Abrindo o Primorion…";
   document.getElementById("texto").textContent = updating ? "Seus projetos e configurações continuam. Falta pouco." : decodeURIComponent(text);
   document.getElementById("barra").hidden = failed;
   document.getElementById("barra").classList.toggle("medida", updating);
@@ -31,3 +31,7 @@ document.getElementById("janela").addEventListener("mousedown", e => { if (e.but
 for (const id of ["minimizar", "esconder"]) document.getElementById(id).addEventListener("click", () => ask(id));
 addEventListener("hashchange", show);
 show();
+// A window of a program: no menu of the browser, no printing, no loading again without wanting, nothing carried by the mouse.
+addEventListener("contextmenu", e => e.preventDefault());
+addEventListener("dragstart", e => e.preventDefault());
+addEventListener("keydown", e => { const key = e.key.toLowerCase(); if (["f5", "f7"].includes(key) && !e.ctrlKey || e.ctrlKey && !e.shiftKey && ["a", "p", "s", "r", "u", "j", "o"].includes(key)) e.preventDefault(); });

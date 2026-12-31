@@ -42,7 +42,15 @@ fn bring() -> bool {
         .creation_flags(0x0800_0000)
         .status()
         .is_ok_and(|s| s.success());
-    let done = came && Command::new(&file).arg("/install").status().is_ok();
+    // Only what Microsoft signed is opened. The path goes by the environment, never as part of the command.
+    let genuine = came
+        && Command::new(system.join("WindowsPowerShell").join("v1.0").join("powershell.exe"))
+            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$a = Get-AuthenticodeSignature -LiteralPath $env:PRIMORION_ARQUIVO; if ($a.Status -ne 'Valid' -or $a.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { exit 1 }"])
+            .env("PRIMORION_ARQUIVO", &file)
+            .creation_flags(0x0800_0000)
+            .status()
+            .is_ok_and(|s| s.success());
+    let done = genuine && Command::new(&file).arg("/install").status().is_ok();
     let _ = std::fs::remove_file(&file);
     done
 }

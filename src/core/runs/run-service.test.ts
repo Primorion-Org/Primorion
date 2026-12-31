@@ -33,7 +33,7 @@ test("success goes through every gate and finishes with evidence", async () => {
   assert.ok(detail.attempts.every(a => a.state === "stage-accepted" && a.evidence.length === 2));
   assert.notEqual(detail.stages[1]!.provider, detail.stages[3]!.provider, "reviewer uses another provider");
   await assert.rejects(runs.advance(run.id, true), /não avança/);
-  assert.match(runs.report(run.id), /Execução simulada/);
+  assert.match(runs.report(run.id), /Pedido simulado/);
 });
 
 test("step by step advances one node at a time", async () => {
@@ -84,10 +84,18 @@ test("uncertain effect blocks everything until the operator reconciles", async (
   assert.deepEqual([run.state, run.uncertain], ["BLOCKED", true]);
   assert.equal(incidents.list()[0]!.severity, "critical");
   await assert.rejects(runs.resume(id, { reason: "x" }), /Reconcilie/);
-  await assert.rejects(runs.cancel(id, { reason: "x" }), /Reconcilie/);
   await runs.reconcile(id, { finding: "not-applied", evidence: "diff vazio" });
   await runs.resume(id, { reason: "ok" });
   assert.equal((await runs.advance(id, true)).state, "COMPLETED");
+});
+
+test("an uncertain run can always be left behind, and says that nobody checked it", async () => {
+  const { runs, start } = setup();
+  const { id } = start("uncertain-effect");
+  await runs.advance(id, true);
+  const run = await runs.cancel(id, { reason: "desisti" });
+  assert.deepEqual([run.state, run.uncertain, run.stopped], ["CANCELLED", false, null]);
+  assert.match(runs.events({ runId: id }).map(e => e.message).join("|"), /Cancelado sem conferir/);
 });
 
 test("an effect confirmed by the operator is not repeated and its provider still cannot review", async () => {
@@ -207,7 +215,7 @@ test("what the run got over by itself is closed, comes back as the same record, 
   assert.equal(first.state, "COMPLETED");
   const [closed] = incidents.list();
   assert.equal(closed!.state, "resolved");
-  assert.match(closed!.resolution, /^Resolvido na própria execução/);
+  assert.match(closed!.resolution, /^Resolvido no próprio pedido/);
   // Still wrong at the end: the same record is open again and counts on.
   assert.equal((await runs.advance(start("tests-fail-always").id, true)).state, "BLOCKED");
   assert.equal(incidents.list().length, 1);
@@ -228,4 +236,13 @@ test("opening the Primorion closes what an earlier concluded run got over, but n
   incidents.act(id, { action: "reopen", reason: "quero olhar" });
   runs.recover();
   assert.equal(incidents.get(id).state, "open");
+});
+
+test("how many times it may correct is of the request: chosen when it is made, or changed while it is open", async () => {
+  const { runs, project, start } = setup(), made = (corrections: unknown) => runs.create({ projectId: project.id, title: `T ${corrections}`, objective: "O", criteria: "C", scenario: "tests-fail-always", requireApproval: false, corrections });
+  const tested = (id: string) => runs.stages(id).filter(s => s.nodeId === "testes").length;
+  const none = made(0); assert.equal((await runs.advance(none.id, true)).state, "BLOCKED"); assert.equal(tested(none.id), 1);
+  const { id } = start("tests-fail-always"); assert.deepEqual(runs.control(id, { corrections: 1 }).counters.extra, { retry: -1 }); await runs.advance(id, true); assert.equal(tested(id), 2);
+  assert.throws(() => runs.control(id, { corrections: 21 }), /entre 0 e 20/); assert.throws(() => made("muitas"), /entre 0 e 20/);
+  assert.deepEqual(runs.control(id, { pace: "etapa" }).counters.extra, { retry: -1 }, "another choice does not touch it");
 });

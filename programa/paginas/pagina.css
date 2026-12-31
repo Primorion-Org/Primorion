@@ -4,6 +4,7 @@ body { margin: 0; min-height: 100vh; display: grid; place-items: center; backgro
 main { text-align: center; max-width: 460px; padding: 32px; }
 .marca { display: block; width: 84px; height: 84px; margin: 0 auto 18px; color: var(--simbolo); }
 h1 { font-size: 20px; margin: 0; }
+body { user-select: none; } #texto { user-select: text; }
 p { color: var(--suave); margin: 8px 0 0; overflow-wrap: anywhere; }
 .barra { height: 4px; width: 220px; margin: 24px auto 0; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--marca) 22%, transparent); }
 /* It always moves forward and never stops: going back and forth looked stuck. */

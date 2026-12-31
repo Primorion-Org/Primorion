@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { choosePiece, noticeOf, sceneOf, scenesOf, seasonOf, SEASONS, showOf } from "./seasons.ts";
+import { calendar, choosePiece, choosePlace, easter, hiddenAt, ownShow, showAt, noticeOf, sceneOf, scenesOf, seasonOf, SEASONS, showOf } from "./seasons.ts";
 
 test("o Natal vai de 1º a 30 de dezembro, e o Ano-novo de 31 de dezembro a 6 de janeiro, atravessando o ano", () => {
   const on = (y: number, m: number, d: number) => seasonOf(new Date(y, m - 1, d, 23, 59))?.id ?? null;
@@ -27,13 +27,35 @@ test("a cena de abrir e a de desligar seguem a escolha de cada uma, o tema e o m
   assert.deepEqual([scenesOf(saved), scenesOf({ season: "off" })], ["off-on-on-on", "off-off-off-off"]);
 });
 
-test("aviso do tema: quem usa ouve uma vez por ano; quem desligou ouve sempre que abre, só enquanto dura", () => {
+test("aviso do tema: quem usa ouve uma vez por ano; quem desligou também, e fechado não volta", () => {
   const day = new Date(2026, 11, 25), first = noticeOf({ season: "on" }, day, "")!;
   assert.deepEqual([first.off, first.key, noticeOf({ season: "on" }, day, first.key), noticeOf({ season: "on" }, new Date(2027, 11, 2), first.key)?.key], [false, "natal-2026", null, "natal-2027"]);
-  assert.deepEqual([noticeOf({ season: "off" }, day, first.key)?.off, noticeOf({ season: "off" }, new Date(2026, 5, 1), "")], [true, null]);
+  assert.deepEqual([noticeOf({ season: "off" }, day, "")?.off, noticeOf({ season: "off" }, day, first.key), noticeOf({ season: "off" }, new Date(2026, 5, 1), "")], [true, null, null]);
 });
 
 test("aviso do Ano-novo: é o mesmo dos dois lados da virada", () => {
   const key = noticeOf({}, new Date(2026, 11, 31), "natal-2026")!.key;
   assert.deepEqual([key, noticeOf({}, new Date(2027, 0, 3), key)], ["ano-novo-2026", null]);
+});
+
+test("a escolha de um lugar vale para todos os temas, inclusive abrir e desligar, e o que foi escolhido antes continua até a pessoa mexer", () => {
+  const old = { pieces: "natal.neve=off,natal.luzes=still" };
+  assert.deepEqual([showAt(old, "air"), hiddenAt(old, "air"), showOf(old, "natal", "neve"), showOf(old, "ano-novo", "faiscas"), ownShow(old, "air", false)], ["off", false, "off", "on", "on"]);
+  const air = { pieces: choosePlace(old, "air", "still")! };
+  assert.deepEqual([air.pieces, showOf(air, "natal", "neve"), showOf(air, "ano-novo", "faiscas"), ownShow(air, "air", false)], ["natal.luzes=still,lugar.air=still", "still", "still", "still"]);
+  assert.equal(choosePlace(air, "air", "on"), "natal.luzes=still");
+  const none = { pieces: choosePlace({}, "opening", "off")! };
+  assert.deepEqual([scenesOf(none), hiddenAt({ pieces: choosePlace({}, "crowd", "off")! }, "crowd"), choosePlace({}, "outro", "off"), choosePlace({}, "toString", "off")], ["off-off-off-off", true, null, null]);
+  assert.equal(ownShow({}, "logo", true), "still", "the theme itself may ask for it to be still");
+});
+
+test("calendário: as datas que mudam são calculadas, e a lista começa hoje e dá a volta no ano", () => {
+  const said = (d: Date) => `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+  assert.deepEqual([2024, 2025, 2026, 2027, 2028, 2038].map(y => said(easter(y))), ["31/3/2024", "20/4/2025", "5/4/2026", "28/3/2027", "16/4/2028", "25/4/2038"]);
+  const all = calendar(new Date(2026, 11, 26, 23, 30)), of = (id: string) => { const o = all.find(x => x.id === id)!; return [said(o.from), said(o.to), o.state]; };
+  assert.deepEqual(all.map(o => o.id), ["natal", "ano-novo", "carnaval", "pascoa", "maes", "junina", "pais", "independencia", "programador", "criancas", "halloween"]);
+  assert.deepEqual([of("natal"), of("ano-novo"), of("carnaval"), of("pascoa"), of("maes"), of("pais"), of("programador")], [["1/12/2026", "30/12/2026", "now"], ["31/12/2026", "6/1/2027", "next"], ["5/2/2027", "10/2/2027", "soon"], ["25/3/2027", "28/3/2027", "soon"], ["3/5/2027", "9/5/2027", "soon"], ["2/8/2027", "8/8/2027", "soon"], ["13/9/2027", "13/9/2027", "soon"]]);
+  assert.deepEqual(["natal", "ano-novo", "carnaval", "pascoa", "junina", "halloween"].map(id => { const o = all.find(x => x.id === id)!; return `${o.told}: ${said(o.day!)}`; }), ["Dia do Natal: 25/12/2026", "Virada do ano: 31/12/2026", "Terça de Carnaval: 9/2/2027", "Domingo de Páscoa: 28/3/2027", "São João: 24/6/2027", "Dia das Bruxas: 31/10/2027"]);
+  assert.deepEqual([calendar(new Date(2027, 0, 3))[0]!.id, calendar(new Date(2027, 0, 3))[0]!.state, said(calendar(new Date(2028, 5, 1)).find(o => o.id === "programador")!.from)], ["ano-novo", "now", "12/9/2028"]);
+  assert.deepEqual(calendar(new Date(2027, 6, 1)).filter(o => o.state !== "soon").map(o => [o.id, o.state]), [["natal", "next"], ["ano-novo", "later"]]);
 });

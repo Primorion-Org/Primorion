@@ -1,6 +1,6 @@
 /**
  * Themes. A person chooses four for the light and four for the dark, and the rest of the palette comes from them, always
- * readable. It may also wear pieces drawn by the Primorion. A theme carries no code, no address and no image. Pure code, shared with the interface.
+ * readable. It may also wear pieces drawn by the Primorion. A theme carries no code, no address and no image: a drawing of the person goes as shapes and numbers (drawing.ts). Pure code, shared with the interface.
  */
 import { wornNew, type Slot, type Wear } from "./wear.ts";
 export const PARTS = { bg: "Fundo", ink: "Texto", brand: "Destaque", card: "Cartões" } as const;
@@ -62,20 +62,20 @@ export function fromPixels(data: ArrayLike<number>): Readonly<{ light: Colours; 
 
 const theme = (name: string, about: string, l: readonly [string, string, string, string], d: readonly [string, string, string, string], wear?: Partial<Record<Slot, string>>): ColourTheme => {
   const of = ([bg, ink, brand, card]: readonly [string, string, string, string]): Colours => ({ bg, ink, brand, card });
-  return { name, about, light: of(l), dark: of(d), ...(wear ? { wear: Object.fromEntries(Object.entries(wear).map(([slot, piece]) => [slot, { ...wornNew(piece), much: 2 as const }])) } : {}) };
+  return { name, about, light: of(l), dark: of(d), ...(wear ? { wear: Object.fromEntries(Object.entries(wear).map(([slot, piece]) => [slot, { ...wornNew(piece), much: 2 as const, /* a theme of only colours stays quiet */ still: Object.keys(wear).length === 1 }])) } : {}) };
 };
 export const THEMES = {
-  "noite-calma": theme("Noite calma", "Ardósia e azul suave, para trabalhar à noite sem cansar os olhos.", ["#f3f6fa", "#1c2633", "#2a6f9e", "#ffffff"], ["#1a1e25", "#e2e8f0", "#58aee0", "#232933"], { air: "estrelas", logo: "lua", side: "montanhas", card: "brilho" }),
-  "mar-profundo": theme("Mar profundo", "Azul de água funda com um toque de turquesa.", ["#eef7f9", "#0d2b36", "#0b7285", "#ffffff"], ["#0b1c26", "#dcebf0", "#35b6c4", "#12293a"], { air: "bolhas", side: "mar", crowd: "ondas", card: "ondinhas" }),
-  floresta: theme("Floresta", "Verdes de mata e um fundo de papel claro.", ["#f5f7f0", "#1f2a1d", "#3c7a3a", "#ffffff"], ["#141c15", "#e2eadd", "#74c06d", "#1d281e"], { air: "folhas", logo: "broto", garland: "ramos", side: "montanhas", card: "folhagem" }),
-  amanhecer: theme("Amanhecer", "Tons quentes de céu cedo, com destaque coral.", ["#fff7f2", "#38211b", "#c4472f", "#ffffff"], ["#211715", "#f5e6df", "#f08a6c", "#2e211e"], { air: "petalas", side: "jardim", crowd: "flores" }),
-  cafe: theme("Café", "Marrons de café e creme, tranquilo para ler muito texto.", ["#faf5ed", "#33261b", "#8a5a2b", "#fffdf9"], ["#1d1814", "#efe4d6", "#d3a065", "#29221c"]),
-  lavanda: theme("Lavanda", "Lilás claro de dia e roxo profundo à noite.", ["#f8f5fd", "#29203c", "#7446bd", "#ffffff"], ["#19151f", "#ebe4f7", "#b592ee", "#25202f"], { air: "petalas", logo: "laco", garland: "lanternas", side: "jardim" }),
-  grafite: theme("Grafite", "Só cinzas, para nada disputar a sua atenção.", ["#f4f4f5", "#1c1c1f", "#3f3f46", "#ffffff"], ["#161618", "#ececee", "#c9c9cf", "#212124"]),
-  fada: theme("Fada", "Rosa de conto, com castelo, varinha e pó de fada no ar.", ["#fff2f8", "#40182f", "#c22d7c", "#ffffff"], ["#241420", "#fbe3f0", "#ff85c0", "#33202e"], { air: "brilhos", logo: "varinha", garland: "lanternas", side: "castelo", card: "brilho", crowd: "flores" }),
-  bicharada: theme("Bicharada", "Uma aventura no campo, com bichinhos que só existem aqui.", ["#f2f9f4", "#1d2f33", "#1c7d74", "#ffffff"], ["#14211f", "#e0f0ea", "#4fd0b8", "#1d2f2c"], { air: "folhas", logo: "broto", garland: "bandeirinhas", side: "jardim", card: "folhagem", crowd: "bichinhos" }),
-  hacker: theme("Hacker", "Terminal verde sobre preto, com código caindo ao fundo.", ["#f1f7f2", "#10261a", "#0b7a3b", "#ffffff"], ["#050a07", "#c4f2d0", "#22e36b", "#0c1510"], { air: "codigo", side: "terminal", card: "brilho", crowd: "robos" }),
-  "alto-contraste": theme("Alto contraste", "Letras bem fortes sobre fundos puros, para quem precisa enxergar melhor.", ["#ffffff", "#000000", "#0037b3", "#ffffff"], ["#000000", "#ffffff", "#ffd60a", "#0d0d0d"]),
+  "noite-calma": theme("Noite calma", "Ardósia e azul suave, para trabalhar à noite sem cansar os olhos.", ["#f3f6fa", "#1c2633", "#2a6f9e", "#ffffff"], ["#1a1e25", "#e2e8f0", "#58aee0", "#232933"], { air: "estrelas", logo: "lua", side: "montanhas", mini: "coruja", card: "brilho" }),
+  "mar-profundo": theme("Mar profundo", "Azul de água funda com um toque de turquesa.", ["#eef7f9", "#0d2b36", "#0b7285", "#ffffff"], ["#0b1c26", "#dcebf0", "#35b6c4", "#12293a"], { air: "bolhas", side: "mar", mini: "peixe", crowd: "ondas", card: "ondinhas" }),
+  floresta: theme("Floresta", "Verdes de mata e um fundo de papel claro.", ["#f5f7f0", "#1f2a1d", "#3c7a3a", "#ffffff"], ["#141c15", "#e2eadd", "#74c06d", "#1d281e"], { air: "folhas", logo: "broto", garland: "ramos", side: "montanhas", mini: "pinheiro", card: "folhagem" }),
+  amanhecer: theme("Amanhecer", "Tons quentes de céu cedo, com destaque coral.", ["#fff7f2", "#38211b", "#c4472f", "#ffffff"], ["#211715", "#f5e6df", "#f08a6c", "#2e211e"], { air: "petalas", side: "jardim", mini: "flor", crowd: "flores" }),
+  cafe: theme("Café", "Marrons de café e creme, tranquilo para ler muito texto.", ["#faf5ed", "#33261b", "#8a5a2b", "#fffdf9"], ["#1d1814", "#efe4d6", "#d3a065", "#29221c"], { mini: "xicara" }),
+  lavanda: theme("Lavanda", "Lilás claro de dia e roxo profundo à noite.", ["#f8f5fd", "#29203c", "#7446bd", "#ffffff"], ["#19151f", "#ebe4f7", "#b592ee", "#25202f"], { air: "petalas", logo: "laco", garland: "lanternas", side: "jardim", mini: "borboleta" }),
+  grafite: theme("Grafite", "Só cinzas, para nada disputar a sua atenção.", ["#f4f4f5", "#1c1c1f", "#3f3f46", "#ffffff"], ["#161618", "#ececee", "#c9c9cf", "#212124"], { mini: "lapis" }),
+  fada: theme("Fada", "Rosa de conto, com tiara, princesa no castelo e roseiras.", ["#fff2f8", "#40182f", "#c22d7c", "#ffffff"], ["#241420", "#fbe3f0", "#ff85c0", "#33202e"], { air: "brilhos", logo: "tiara", garland: "rosas", side: "princesa", mini: "menina", card: "perolas", crowd: "rosas" }),
+  bicharada: theme("Bicharada", "Uma aventura no campo, com bichinhos que só existem aqui.", ["#f2f9f4", "#1d2f33", "#1c7d74", "#ffffff"], ["#14211f", "#e0f0ea", "#4fd0b8", "#1d2f2c"], { air: "folhas", logo: "broto", garland: "bandeirinhas", side: "jardim", mini: "nuvem", card: "folhagem", crowd: "bichinhos" }),
+  hacker: theme("Hacker", "Terminal verde sobre preto, com código caindo ao fundo.", ["#f1f7f2", "#10261a", "#0b7a3b", "#ffffff"], ["#050a07", "#c4f2d0", "#22e36b", "#0c1510"], { air: "codigo", side: "terminal", mini: "robo", card: "brilho", crowd: "robos" }),
+  "alto-contraste": theme("Alto contraste", "Letras bem fortes sobre fundos puros, para quem precisa enxergar melhor.", ["#ffffff", "#000000", "#0037b3", "#ffffff"], ["#000000", "#ffffff", "#ffd60a", "#0d0d0d"], { mini: "lampada" }),
 } as const satisfies Record<string, ColourTheme>;
 
 /** One that came from the Loja and was not changed here follows the Loja, so an old copy gets what the new version brings. */

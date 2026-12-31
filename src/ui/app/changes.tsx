@@ -4,7 +4,7 @@ import { api, type CommentThread, type Diff, type Run } from "./api.ts";
 import { edited, fold, paint, place, sideBySide, whole, type Row } from "./code.ts";
 import { Markdown } from "./markdown.tsx";
 import { readPatch, type PatchFile, type PatchLine } from "./patch.ts";
-import { Badge, clockTime, Empty, useApp, type Tone } from "./ui.tsx";
+import { Badge, clockTime, Empty, sure, useApp, type Tone } from "./ui.tsx";
 
 const STATUS: Record<PatchFile["status"], readonly [string, Tone]> = { new: ["Novo", "ok"], edited: ["Editado", "info"], deleted: ["Excluído", "bad"] };
 const PLURAL = { new: "Novos", edited: "Editados", deleted: "Excluídos" } as const;
@@ -87,7 +87,7 @@ export function Changes({ run, tick, reviewing }: { run: Run; tick: unknown; rev
   };
   const branch = (folder: Folder, depth: number): ReactNode => <>
     {folder.folders.map(f => { const hide = closed.includes(f.path); return <div key={f.path}><button className="folder" style={{ paddingLeft: 8 + depth * 14 }} aria-expanded={!hide} onClick={() => setClosed(hide ? closed.filter(p => p !== f.path) : [...closed, f.path])}><i aria-hidden>{hide ? "▸" : "▾"}</i>{f.name}</button>{!hide && branch(f, depth + 1)}</div>; })}
-    {folder.files.map(f => <button key={f.path} className={`leaf ${f.status} ${seen.includes(f.path) ? "seen" : ""}`} style={{ paddingLeft: 24 + depth * 14 }} aria-current={f === file} title={f.path} onClick={() => { if (!holding.current || confirm("Descartar o que você escreveu neste arquivo?")) { landing.current = "first"; setSelected(f.path); } }}><span>{f.path.split("/").pop()!.split(/(?<=[_-])/).map((part, i) => <Fragment key={i}>{part}<wbr /></Fragment>)}</span><small>{talk(f.path) > 0 && <span className="talk" title={`${talk(f.path)} ${talk(f.path) === 1 ? "comentário" : "comentários"}`}>💬 {talk(f.path)}</span>}{seen.includes(f.path) ? "Visto" : STATUS[f.status][0]}</small></button>)}</>;
+    {folder.files.map(f => <button key={f.path} className={`leaf ${f.status} ${seen.includes(f.path) ? "seen" : ""}`} style={{ paddingLeft: 24 + depth * 14 }} aria-current={f === file} title={f.path} onClick={() => { const go = () => { landing.current = "first"; setSelected(f.path); }; if (!holding.current) go(); else void sure({ title: "Descartar o que você escreveu?", text: "O que você escreveu neste arquivo ainda não foi salvo, e se perde ao abrir outro.", yes: "Descartar", no: "Continuar escrevendo" }).then(ok => { if (ok) go(); }); }}><span>{f.path.split("/").pop()!.split(/(?<=[_-])/).map((part, i) => <Fragment key={i}>{part}<wbr /></Fragment>)}</span><small>{talk(f.path) > 0 && <span className="talk" title={`${talk(f.path)} ${talk(f.path) === 1 ? "comentário" : "comentários"}`}>💬 {talk(f.path)}</span>}{seen.includes(f.path) ? "Visto" : STATUS[f.status][0]}</small></button>)}</>;
   const drafts = reviewing.comments.filter(t => t.state === "draft").length;
   const talk = (path: string) => reviewing.comments.filter(t => t.path === path).length;
   const move = (to: number, land: "first" | "last" = "first") => { landing.current = land; setSelected(shown[to]!.path); };
@@ -218,19 +218,21 @@ function Body({ run, file, text, lines, view, all, open }: { run: Run; file: Pat
 }
 
 const OUTCOME = { corrigido: ["Corrigiu", "ok"], mantido: ["Não mudou", "warn"] } as const;
-function Composer({ busy, close, save, label = "Seu comentário" }: { busy: boolean; close: () => void; save: (body: string) => Promise<boolean>; label?: string }) {
-  const [body, setBody] = useState("");
+function Composer({ busy, close, save, start = "", keep, label = "Seu comentário" }: { start?: string; keep?: (body: string) => void; busy: boolean; close: () => void; save: (body: string) => Promise<boolean>; label?: string }) {
+  const [body, setBody] = useState(start);
   const { setDirty } = useApp();
   useEffect(() => { setDirty(!!body.trim()); return () => setDirty(false); }, [!!body.trim()]);
-  return <form className="composer" onSubmit={e => { e.preventDefault(); void save(body); }}><textarea aria-label={label} autoFocus rows={3} style={{ "--rows": 3 } as CSSProperties} maxLength={4000} value={body} placeholder="Ex.: não são cinco, são seis. Falta Cancelado." onChange={e => setBody(e.target.value)} />
+  return <form className="composer" onSubmit={e => { e.preventDefault(); void save(body); }}><textarea aria-label={label} autoFocus rows={3} style={{ "--rows": 3 } as CSSProperties} maxLength={4000} value={body} placeholder="Ex.: não são cinco, são seis. Falta Cancelado." onChange={e => { setBody(e.target.value); keep?.(e.target.value); }} />
     <span className="row end"><button type="button" className="ghost" onClick={close}>Cancelar</button><button className="secondary" disabled={busy || !body.trim()}>Comentar</button></span></form>;
 }
+/** Answers being written. The file can be read again below them, and they stay open with what was typed. */
+const ANSWERS = new Map<number | string, string>();
 function Thread({ thread: t, away, can, busy, remove, reply }: { thread: CommentThread; away: boolean; can: boolean; busy: boolean; remove: (id: number) => void; reply: (body: string) => Promise<boolean> }) {
-  const [answering, setAnswering] = useState(false);
+  const [answering, setOpen] = useState(() => ANSWERS.has(t.id)), setAnswering = (on: boolean) => { if (on) ANSWERS.set(t.id, ""); else ANSWERS.delete(t.id); setOpen(on); };
   return <div className="thread">{away && <small className="muted">{t.line === null ? "Sobre o arquivo todo" : <>{t.side === "before" ? "Na versão anterior, linha" : "Na linha"} {t.line}: <code>{t.quote.trim().slice(0, 120)}</code></>}</small>}
     {t.messages.map(m => <div key={m.id} className={m.role === "operator" ? "me" : "agent"}><p className="row"><b>{m.role === "operator" ? "Você" : m.author}</b>{m.outcome && <Badge tone={OUTCOME[m.outcome][1]}>{OUTCOME[m.outcome][0]}</Badge>}<small className="muted">{m.sent ? clockTime(m.at) : "Não enviado"}</small>{!m.sent && can && <button className="link" disabled={busy} onClick={() => remove(m.id)}>Apagar</button>}</p><p className="pre">{m.body}</p></div>)}
     {t.state === "waiting" && <small className="muted">Esperando a resposta da IA.</small>}
-    {t.state === "answered" && can && (answering ? <Composer busy={busy} label="Sua resposta" close={() => setAnswering(false)} save={async body => { const ok = await reply(body); if (ok) setAnswering(false); return ok; }} /> : <button className="link" onClick={() => setAnswering(true)}>Responder</button>)}</div>;
+    {t.state === "answered" && can && (answering ? <Composer busy={busy} label="Sua resposta" start={ANSWERS.get(t.id) ?? ""} keep={body => ANSWERS.set(t.id, body)} close={() => setAnswering(false)} save={async body => { const ok = await reply(body); if (ok) setAnswering(false); return ok; }} /> : <button className="link" onClick={() => setAnswering(true)}>Responder</button>)}</div>;
 }
 /** The number of a line, which is also where a comment starts. */
 function Number_({ line, side, kind }: Readonly<{ line: number | null; side: "before" | "after"; kind: string }>) {

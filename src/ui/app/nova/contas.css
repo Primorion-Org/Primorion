@@ -1,0 +1,7 @@
+/* The notice of an AI without an account, at the top of the Início and in a new request. */
+.conta-gone { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: var(--warn-bg); color: var(--warn); border-radius: 11px; padding: 11px 12px 11px 16px; min-width: 0; } .conta-gone > div { flex: 1 1 260px; min-width: 0; } .conta-gone small { display: block; color: inherit; font-size: 13px; }
+/* An AI that only talks, let into the projects where it was being chosen. */
+.conta-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; width: 100%; background: var(--info-bg); border-radius: 10px; padding: 11px 14px; font-size: 13.5px; } .conta-ask p { margin: 0; flex: 1 1 260px; min-width: 0; } .conta-who { display: grid; gap: 10px; min-width: 0; } .conta-who > .notice { margin: 0; }
+/* Who goes on in a request that stopped. */
+.conta-stage { display: grid; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; min-width: 0; } .conta-stage h3, .conta-stage p { margin: 0; } .conta-stage > div > p { margin-top: 5px; max-width: 80ch; } .conta-pick { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 18px; } .conta-pick > .field { flex: 0 1 280px; min-width: 0; } .conta-pick > .check { flex: 1 1 260px; align-self: center; } .conta-pick > button { flex: none; }
+.conta-alone { margin-left: 12px; font-weight: 400; color: var(--muted); }

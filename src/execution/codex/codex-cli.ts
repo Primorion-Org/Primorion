@@ -51,16 +51,22 @@ function settings(writes: boolean, executable: string): string[] {
   return values.flatMap(v => ["-c", v]);
 }
 const QUIET = ['web_search="disabled"', "features.apps=false", "features.hooks=false", "features.multi_agent=false", "features.view_image=false", "features.remote_plugin=false",
-  "skills.bundled.enabled=false", "skills.include_instructions=false", 'shell_environment_policy.inherit="core"', "allow_login_shell=false", "check_for_update_on_startup=false"].flatMap(v => ["-c", v]);
+  "skills.bundled.enabled=false", "skills.include_instructions=false", 'shell_environment_policy.inherit="core"', "allow_login_shell=false", "check_for_update_on_startup=false",
+  // Besides the request, nothing else leaves: the numbers of use (the exporter that comes switched on) and the sending of feedback are off.
+  "analytics.enabled=false", "feedback.enabled=false"].flatMap(v => ["-c", v]);
 
 export type CodexRequest = Readonly<{
   executable: string; cwd: string; prompt: string; schema: Readonly<Record<string, unknown>>; writes: boolean;
   model: string | null; timeoutMs: number; signal?: AbortSignal;
+  /** How much it thinks before answering (`model_reasoning_effort`). Without it, what the program decides. */
+  effort?: "low";
+  /** `false`: no tool to run commands (`features.shell_tool`), so nothing is read. For a conversation that has no folder to look at. The sandbox stays the same. */
+  tools?: false;
 }>;
-export function codexArguments(request: Pick<CodexRequest, "executable" | "writes" | "model">, schemaFile: string): string[] {
+export function codexArguments(request: Pick<CodexRequest, "executable" | "writes" | "model" | "effort" | "tools">, schemaFile: string): string[] {
   return [
     "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--strict-config", "--skip-git-repo-check", "--color", "never",
-    ...settings(request.writes, request.executable), ...QUIET, ...(request.model ? ["--model", request.model] : []), "--output-schema", schemaFile, "-",
+    ...settings(request.writes, request.executable), ...QUIET, ...(request.model ? ["--model", request.model] : []), ...(request.effort ? ["-c", `model_reasoning_effort="${request.effort}"`, "-c", 'model_reasoning_summary="none"'] : []), ...(request.tools === false && !request.writes ? ["-c", "features.shell_tool=false"] : []), "--output-schema", schemaFile, "-",
   ];
 }
 /** One command inside the same sandbox, without the model. Used to prove the limits. */
@@ -93,7 +99,8 @@ export function interpretCodex(result: SupervisedResult, model: string | null): 
   if (!completed || result.exitCode !== 0) {
     const message = `${problem} ${last === null ? result.stderr.slice(-4000) : ""}`;
     if (/usage limit|rate.?limit|exceeded.{0,30}limit|\b429\b|quota/i.test(message)) return { ...base, outcome: "limit", detail: "O limite de uso da sua conta do Codex foi atingido." };
-    if (/unauthori[sz]ed|not logged in|log.?in|sign.?in|authenticat|refresh token|\b401\b|\b403\b/i.test(message)) return { ...base, outcome: "credential", detail: "O Codex não está conectado. Rode “codex login” no terminal." };
+    // Whole words only: “logging” and “assigning” are not the account.
+    if (/unauthori[sz]ed|\bnot (logged|signed) in\b|\b(log|sign)[ -]?in\b|\bauthenticat(e|ed|ion)\b|refresh token|\b401\b|\b403\b/i.test(message)) return { ...base, outcome: "credential", detail: "Falta entrar na conta do Codex. Em Configurações, IAs, clique em “Entrar na conta”." };
     if (/disconnected|timed? ?out|network|connection|overloaded|reconnecting|\b5\d\d\b/i.test(message)) return { ...base, outcome: "transient", detail: "O serviço do Codex não respondeu." };
     if (/sandbox/i.test(message)) return { ...base, outcome: "invalid", detail: "O isolamento do Codex não iniciou. Rode npm run verificar:codex." };
     return { ...base, outcome: "invalid", detail: `O Codex saiu com código ${result.exitCode} sem terminar a tarefa.` };

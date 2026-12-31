@@ -19,18 +19,24 @@ import {
   captureExecutionSnapshot, unknown, type Capability, type Observation, type ProviderBinding,
 } from "../../execution/providers/contract.ts";
 import type { Incidents, Severity } from "../../learning/incidents.ts";
-import { applyToFolders, isPlainFolder, snapshotFolder } from "../../integrations/git/folder.ts";
+import type { FrozenRule } from "../../learning/rules.ts";
+import { applyToFolders, isPlainFolder, previewFolder, snapshotFolder } from "../../integrations/git/folder.ts";
+import { mergeResults, previewMerge, unready } from "../../integrations/git/landing.ts";
 import { commitOf, RunWorkspace, shortState } from "../../integrations/git/run-workspace.ts";
+import { git, GitError } from "../../integrations/git/workspace.ts";
 import { transaction } from "../../persistence/database.ts";
 import { SqliteGrants, SqliteOrchestratorStore } from "../../persistence/orchestrator-store.ts";
 import { redactSecrets } from "../../telemetry/secrets.ts";
+import { someOf } from "../../telemetry/secret-files.ts";
 import { LangGraphEngine, type WorkflowEngine } from "../../workflows/engine.ts";
-import { reachable, activeWorkflow, isFinalApproval, nextNode, validateWorkflow, type Workflow, type WorkflowNode } from "../../workflows/definition.ts";
+import { documentsOnly, reachable, activeWorkflow, isFinalApproval, nextNode, type Workflow, type WorkflowNode } from "../../workflows/definition.ts";
 import { Orchestrator, type AttemptReport, type StageGates } from "../orchestrator/orchestrator.ts";
+import { whoWorks, type Binding } from "./who.ts";
 import { LeaseScheduler } from "../scheduler/leases.ts";
 import { decisionName, decisionResult } from "./decision-names.ts";
+import { DISCOVER, guessTests, testChoices } from "../../catalog/test-commands.ts";
 import { DOCUMENT_CHECK, isBuiltIn } from "./document-check.ts";
-import { drawingPrompt, planPrompt, reviewPrompt, workPrompt, type PromptInput, talkPrompt } from "./prompts.ts";
+import { conversation, drawingPrompt, planPrompt, reviewPrompt, workPrompt, type PromptInput, talkPrompt } from "./prompts.ts";
 import { checkLabel, type PlannedCheck, type Engine, type RealExecutor, type StageChecks, type StageOutput, type StageQuestion, type StagePlan, type StageProvider, type StageReview, type StageWork } from "./real-executor.ts";
 import { SCENARIOS, simulatedProvider, simulatedReviewApproves, simulatedTests, type Scenario, type TestTotals } from "./simulation.ts";
 
@@ -52,13 +58,27 @@ export type RunSnapshot = Readonly<{
   /** Projects with several folders: every one, frozen. `write` marks what the agent may change. */
   parts?: readonly FrozenPart[];
   module?: Readonly<{ id: string; name: string; description: string }>;
+  /** Rules learned from errors that were on when the run was created. */
+  rules?: readonly FrozenRule[];
+  /** The Primorion knows how to bring the result of this run to a project with Git. Absent in older ones, which the person joined by hand. */
+  lands?: true;
+  /** It began without anyone knowing how to test: that is found out in what the AIs write. */
+  discover?: true;
 }>;
+/** Why a run stopped. Only `incerta` and `falha` are problems. */
+export type Stopped = "pergunta" | "interrompida" | "negada" | "limite" | "incerta" | "falha";
+export type Landing = Readonly<{ kind: "pasta" | "git" | "misto" | null; applied: boolean; files: number; conflicts: readonly Readonly<{ folder: string; path: string }>[]; refusal: string | null }>;
+/** From the least to the most. */
+type Spent = Readonly<{ ms: readonly [number, number]; tokens: readonly [number, number] }>;
+type Undone = Readonly<{ state: string; files: number; base: string; reason: string }>;
 export type FrozenPart = Readonly<{ slug: string; name: string; kind: PartKind; path: string; repository?: string; checks: readonly string[]; write: boolean }>;
 /** Only documents, documents with code, or only code. */
 export type Deliver = "documentos" | "completo" | "codigo";
 const DELIVERS = ["documentos", "completo", "codigo"] as const;
 /** `question` is the text this message answers. Primorion messages say why an answer did not come. */
-export type RunMessage = Readonly<{ id: number; author: "voce" | "ia" | "harness"; question: string | null; body: string; at: number }>;
+/** How the Primorion tells, in the conversation of a request, that the answer did not come. */
+const HALTED = "Você interrompeu a resposta.", UNANSWERED = "Não consegui a resposta: ";
+export type RunMessage = Readonly<{ id: number; author: "voce" | "ia" | "harness"; question: string | null; body: string; at: number; /** Only of an answer that did not come: it failed, or the person stopped it. */ ended?: "falhou" | "parada" }>;
 /** `round` names the step that asked: an answer counts only for the questions that were on the screen. */
 export type OpenQuestion = StageQuestion & Readonly<{ index: number; round: string }>;
 /** After this many rounds of questions a run goes on with what it has. */
@@ -82,6 +102,9 @@ export type Run = Readonly<{
   budgetUsd: number; pace: Pace; maxTokens: number | null; maxMinutes: number | null;
   /** Real mode: the Primorion worktree, its branch, where it started and the commit under evaluation. */
   workspace: string | null; branch: string | null; baseCommit: string | null; candidate: string | null;
+  stopped: Stopped | null;
+  /** The run that this one repeats, with adjustments. */
+  from: string | null;
 }>;
 /** Read again at every checkpoint, so it can change while the run works. `etapa` stops at the next one, `decisao` only when a person must decide, `fim` decides by itself, except the approval of the result. */
 export type Pace = "etapa" | "decisao" | "fim";
@@ -105,6 +128,11 @@ export const PROVIDER_LABEL = AI_NAME;
 
 const conflict = (message: string): never => { throw new CatalogError("conflict", message); };
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+/** The care for a failure failed too, as when the run was removed meanwhile. It is written down, and the others go on. */
+const lost = (error: unknown): void => console.error("Trabalho em segundo plano:", redactSecrets(error instanceof Error ? error.stack ?? error.message : String(error)));
+
+/** The reasons of the AIs name commands for who runs the Primorion from its folder. Here they are for everybody. */
+const plainly = (reason: string | undefined): string => !reason ? "O trabalho real com as IAs não está disponível." : /npm run/.test(reason) ? "Falta ativar uma IA neste computador. Ative em Configurações, Diagnóstico, e depois inicie." : reason;
 
 export class RunService {
   private readonly db: DatabaseSync;
@@ -119,7 +147,11 @@ export class RunService {
   private readonly real: RealExecutor | null;
   private readonly busy = new Set<string>();
   private readonly working = new Map<string, AbortController>();
-  private readonly talking = new Set<string>();
+  private readonly talking = new Map<string, Readonly<{ at: number; ai: Engine }>>();
+  /** Waiting for the AI to be free. */
+  private readonly queued = new Set<string>();
+  /** What the stage in progress used so far, by run. */
+  private readonly live = new Map<string, { tokens: number | null; sessions: number }>();
   private readonly pending = new Set<Promise<unknown>>();
 
   constructor(db: DatabaseSync, catalog: Catalog, incidents: Incidents, clock: () => number, real: RealExecutor | null = null, capacity = 4) {
@@ -142,7 +174,7 @@ export class RunService {
   }
   get(id: string): Run {
     const row = this.db.prepare("SELECT * FROM runs WHERE id=?").get(id);
-    if (!row) throw new CatalogError("not-found", "Execução não encontrada.");
+    if (!row) throw new CatalogError("not-found", "Pedido não encontrado.");
     return toRun(row);
   }
   stages(runId?: string): Stage[] {
@@ -195,18 +227,44 @@ export class RunService {
   messages(runId: string): RunMessage[] {
     const asked = new Map<string, string>(this.outputs(runId).flatMap(o => ((o.body.perguntas ?? []) as StageQuestion[]).map((q, i) => [`${o.stageId}#${i}`, q.pergunta] as const)));
     return this.db.prepare("SELECT * FROM messages WHERE run_id=? ORDER BY id").all(runId).map(r => ({
-      id: Number(r.id), author: r.author as RunMessage["author"], question: r.question === null ? null : asked.get(`${r.stage_id}#${r.question}`) ?? "", body: String(r.body), at: Number(r.at),
+      id: Number(r.id), author: r.author as RunMessage["author"], question: r.question === null ? null : asked.get(`${r.stage_id}#${r.question}`) ?? (String(r.stage_id).endsWith(TESTS_ROUND) ? "Como testar o que as IAs fizeram?" : ""), body: String(r.body), at: Number(r.at),
+      ...(r.author !== "harness" ? {} : r.body === HALTED ? { ended: "parada" as const } : String(r.body).startsWith(UNANSWERED) ? { ended: "falhou" as const } : {}),
     }));
   }
   private asking(runId: string): Readonly<{ stageId: string; questions: readonly StageQuestion[] }> | null {
+    const held = this.get(runId);
+    if (held.snapshot.discover && held.state === "BLOCKED" && held.resumeNode && this.node(held, held.resumeNode).kind === "gate" && held.workspace && this.real) {
+      const unknown = this.untested(held); if (unknown.length) return { stageId: `${runId}${TESTS_ROUND}`, questions: unknown.map(testQuestion) };
+    }
     const last = this.outputs(runId).findLast(o => o.kind === "plan" || o.kind === "work");
     if (!last?.body.perguntas?.length || this.get(runId).state !== "BLOCKED") return null;
     return this.db.prepare("SELECT 1 FROM messages WHERE run_id=? AND stage_id=?").get(runId, last.stageId) || this.rounds(runId) >= QUESTION_ROUNDS ? null : { stageId: last.stageId, questions: last.body.perguntas };
   }
-  private rounds(runId: string): number { return Number(this.db.prepare("SELECT count(DISTINCT stage_id) AS n FROM messages WHERE run_id=? AND question IS NOT NULL").get(runId)!.n); }
+  private rounds(runId: string): number { return Number(this.db.prepare("SELECT count(DISTINCT stage_id) AS n FROM messages WHERE run_id=? AND question IS NOT NULL AND stage_id<>?").get(runId, `${runId}${TESTS_ROUND}`)!.n); }
   /** What the agent needs to know before the run can go on. */
   questions(runId: string): OpenQuestion[] { const asking = this.asking(runId); return asking?.questions.map((q, index) => ({ ...q, index, round: asking.stageId })) ?? []; }
+  /** The folders whose tests nobody knows yet, with what is in them now. */
+  private untested(run: Run) {
+    const space = this.space(run), own = run.snapshot.parts;
+    return (own ? own.filter(p => p.write && p.checks.includes(DISCOVER)).map(p => ({ slug: p.slug as string | null, name: p.name })) : run.snapshot.checks?.includes(DISCOVER) ? [{ slug: null as string | null, name: "" }] : [])
+      .flatMap(p => { const at = space.parts.find(x => x.slug === p.slug); return at ? [{ ...p, folder: space.at(at), several: !!own }] : []; });
+  }
+  /** What was found out stays with the run: the person sees the commands before saying yes to them. */
+  private learnTests(run: Run, found: readonly Readonly<{ slug: string | null; commands: readonly string[] }>[]): Run {
+    const of = (slug: string | null) => found.find(f => f.slug === slug)?.commands, parts = run.snapshot.parts?.map(p => p.write && p.checks.includes(DISCOVER) && of(p.slug) ? { ...p, checks: of(p.slug)! } : p);
+    const checks = parts ? parts.filter(p => p.write).flatMap(p => p.checks.map(command => checkLabel({ command, part: p.slug }))) : of(null) ?? run.snapshot.checks;
+    this.db.prepare("UPDATE runs SET snapshot=? WHERE id=?").run(JSON.stringify({ ...run.snapshot, ...(parts ? { parts } : {}), checks }), run.id);
+    return this.get(run.id);
+  }
+  /** Before the tests: looks at the folder again. Null: nobody can tell, and the person has to say. */
+  private findTests(run: Run): Run | null {
+    if (!run.snapshot.discover || !run.workspace) return run;
+    const all = this.untested(run).map(p => ({ ...p, known: guessTests(p.folder).known })), good = all.flatMap(p => p.known ? [{ slug: p.slug, name: p.name, language: p.known.language, commands: p.known.commands }] : []);
+    if (good.length) { run = this.learnTests(run, good); for (const g of good) this.log(run.id, "TESTES", `Como testar${g.slug ? ` ${g.name}` : ""}: ${g.language} (${listed(g.commands)}). Encontrei na pasta depois do trabalho das IAs.`); }
+    return good.length === all.length ? run : null;
+  }
   isWorking(id: string): boolean { return this.working.has(id); }
+  workingNow(): readonly string[] { return [...this.working.keys()]; }
   async diff(id: string) {
     const run = this.get(id);
     if (!run.workspace || !run.baseCommit || !this.real) return { files: [], patch: "", truncated: false };
@@ -221,7 +279,7 @@ export class RunService {
   }
   detail(id: string) {
     return {
-      run: this.get(id), working: this.isWorking(id), comments: this.comments(id), messages: this.messages(id), questions: this.questions(id), talking: this.talking.has(id), used: this.used(id), outputs: this.outputs(id), stages: this.stages(id), events: this.events({ runId: id }), checkpoints: this.checkpoints(id), decisions: this.decisions(id),
+      run: this.get(id), working: this.isWorking(id), comments: this.comments(id), messages: this.messages(id), questions: this.questions(id), talking: this.talking.has(id), answering: this.talking.get(id) ?? null, queued: this.queued.has(id), current: this.current(id), undone: this.undone(id), chooser: this.chooser(this.get(id)), stopped: this.get(id).stopped, used: this.used(id), outputs: this.outputs(id), stages: this.stages(id), events: this.events({ runId: id }), checkpoints: this.checkpoints(id), decisions: this.decisions(id),
       attempts: this.store.attemptsOf(id).map(a => ({
         id: a.attempt.id, stageId: a.attempt.stageId, bindingId: a.attempt.bindingId, ordinal: a.attempt.ordinal, state: a.state, blockedReason: a.blockedReason,
         evidence: a.outcome?.kind === "observed" ? a.outcome.result.evidence.map(e => ({ id: e.id, kind: e.kind })) : [],
@@ -229,15 +287,65 @@ export class RunService {
     };
   }
 
+  /** In few words, for the corner of every screen: what an AI is really doing now. Null when nobody is working. */
+  going(id: string): Readonly<{ name: string | null; at: number | null; queued: boolean; talking: boolean }> | null {
+    if (!this.working.has(id)) return null;
+    const now = this.current(id);
+    return { name: now?.name ?? null, at: now?.startedAt ?? null, queued: this.queued.has(id), talking: this.talking.has(id) };
+  }
+  /** The stage in progress. An AI only says what it used when a session ends, so until then there is no number. */
+  private current(id: string) {
+    const stage = this.stages(id).findLast(s => s.state === "RUNNING"), live = this.live.get(id);
+    if (!stage || !this.working.has(id)) return null;
+    return { stageId: stage.id, name: stage.name, provider: stage.provider, startedAt: stage.startedAt, ms: this.clock() - stage.startedAt, limitMs: this.node(this.get(id), stage.nodeId).timeoutS * 1000, tokens: live?.tokens ?? null, sessions: live?.sessions ?? 0 };
+  }
+  /** Work of the last stage that was undone and kept, while the run still stands where it was. */
+  private undone(id: string): Readonly<{ files: number; reason: string }> | null { const last = this.kept(this.get(id)); return last && { files: last.files, reason: last.reason }; }
+  private kept(run: Run): Undone | null {
+    if (run.state !== "BLOCKED" || run.uncertain || !run.workspace) return null;
+    const outputs = this.outputs(run.id), last = outputs.findLast(o => ["undone", "plan", "work", "checks", "review"].includes(o.kind));
+    return last?.kind === "undone" && (last.body as Undone).base === run.candidate ? last.body as Undone : null;
+  }
+  /** An open run that asks for the same. */
+  twin(input: unknown): Run | null {
+    const v = record(input, "Pedido"), same = (a: unknown, b: string) => typeof a === "string" && redactSecrets(a.trim()) === b;
+    return this.list().find(r => !TERMINAL.has(r.state) && r.projectId === v.projectId && same(v.title, r.title) && same(v.objective, r.objective) && same(v.criteria, r.criteria)) ?? null;
+  }
+
   // --- Commands ---
 
-  create(input: unknown): Run {
-    const v = record(input, "Execução");
+  create(input: unknown, from: string | null = null): Run { return this.write(input, from, null); }
+  /** The request, before anything started: it is prepared again, with the project as it is now. */
+  request(id: string, input: unknown): Run {
+    const v = record(input, "Pedido"), run = this.get(id);
+    if (run.state !== "PENDING" || run.workspace || this.busy.has(id)) return conflict("Este pedido já começou. Para mudar, faça de novo com ajustes.");
+    return this.write(this.asked(run, v), run.from, run);
+  }
+  /** The same request again, with what the person changed. The earlier run stays as it is. */
+  again(id: string, input: unknown): Run {
+    const v = record(input, "Pedido"), run = this.get(id);
+    if (!TERMINAL.has(run.state) && run.state !== "BLOCKED") return conflict("Este pedido ainda está andando. Pare ou cancele antes de fazer de novo.");
+    const next = this.asked(run, v), twin = v.again === true ? null : this.twin(next);
+    if (twin && twin.id !== id) throw new CatalogError("conflict", `Já existe um pedido aberto igual a este: ${twin.id}.`, [], { existing: twin.id });
+    return this.create(next, id);
+  }
+  private asked(run: Run, v: Record<string, unknown>): Record<string, unknown> {
+    const { snapshot } = run, project = this.catalog.project(run.projectId), parts = projectParts(project), module = this.catalog.modules(project.id).find(m => m.id === snapshot.module?.id);
+    const written = snapshot.parts?.filter(p => p.write).flatMap(p => parts.filter(x => x.path === p.path).map(x => x.id)) ?? [];
+    const kept: Record<string, unknown> = {
+      projectId: run.projectId, title: run.title, objective: run.objective, criteria: run.criteria, scenario: run.scenario, requireApproval: run.requireApproval, mode: run.mode, budgetUsd: run.budgetUsd, pace: run.pace, maxTokens: run.maxTokens, maxMinutes: run.maxMinutes,
+      ...(snapshot.deliver && !documentsOnly(this.catalog.get("workflow", project.workflowId).body) ? { deliver: snapshot.deliver } : {}), ...(module ? { moduleId: module.id } : written.length ? { partIds: written } : {}), ...(snapshot.discover ? { discover: true } : {}),
+    };
+    for (const key of ["title", "objective", "criteria", "deliver", "pace", "maxTokens", "maxMinutes", "corrections", "ai"]) if (v[key] !== undefined) kept[key] = v[key];
+    return kept;
+  }
+  private write(input: unknown, from: string | null, replacing: Run | null): Run {
+    const v = record(input, "Pedido");
     const project = this.catalog.project(text(v.projectId, "Projeto", 40));
     if (project.archived) conflict("O projeto está arquivado.");
     const workflow = this.catalog.get("workflow", project.workflowId);
     const agents = this.catalog.list("agent");
-    const problems = validateWorkflow(workflow.body, new Set(agents.map(a => a.id)));
+    const problems = this.catalog.checkWorkflow(workflow.body);
     if (problems.length) throw new CatalogError("invalid", "O fluxo do projeto tem problemas.", problems);
     if (typeof v.requireApproval !== "boolean") throw new CatalogError("invalid", "Informe se a aprovação humana é exigida.");
     const mode = choice(v.mode ?? "simulation", ["simulation", "real"] as const, "Modo");
@@ -247,7 +355,9 @@ export class RunService {
     const requireApproval = active.nodes.some(n => n.kind === "approval") && (mode === "real" || v.requireApproval);
     const limits = this.limits(v);
     const pace = choice(v.pace ?? "decisao", PACES, "Ritmo");
-    const deliver = v.deliver === undefined ? null : choice(v.deliver, DELIVERS, "Entrega");
+    const asked = v.deliver === undefined ? null : choice(v.deliver, DELIVERS, "Entrega"), onlyDocuments = mode === "real" && documentsOnly(workflow.body);
+    if (onlyDocuments && asked && asked !== "documentos") throw new CatalogError("invalid", `O fluxo “${workflow.body.name}” não tem testes, então só entrega documentos. Para código, escolha outro fluxo no projeto, em Configurar.`);
+    const deliver = onlyDocuments ? "documentos" : asked;
     if (requireApproval && !workflow.body.edges.some(e => e.on === "human")) {
       throw new CatalogError("invalid", "Este fluxo não tem caminho de aprovação humana.");
     }
@@ -256,18 +366,19 @@ export class RunService {
     if (outside.length) throw new CatalogError("invalid", `Inclua na equipe do projeto: ${outside.join(", ")}.`);
     const frozen = agents.filter(a => used.has(a.id)).map(a => ({ ...a.body, id: a.id, version: a.version }));
     let budgetUsd = 0;
+    // The person may give the whole request to one AI. In an edited one, what was chosen before still holds.
+    const everywhere = mode !== "real" || v.ai === undefined || v.ai === null || v.ai === "" ? null : choice(v.ai, AI_IDS, "IA");
     if (mode === "real") {
-      const available = this.real?.availability();
-      if (!available?.ready) conflict(available?.reason ?? "A execução real não está disponível.");
+      if (!this.real) conflict("O trabalho real com as IAs não está disponível.");
       if (!project.allowAgents || !project.rootPath) throw new CatalogError("invalid", "Permita agentes neste projeto, em Configurar.");
       const budget = v.budgetUsd ?? 0;
       if (typeof budget !== "number" || (budget !== 0 && !(budget >= 0.5 && budget <= 50))) throw new CatalogError("invalid", "O limite por etapa deve ficar entre 0,50 e 50 dólares.");
       budgetUsd = budget;
       if (frozen.some(a => a.design) && !this.real!.figcraft()) throw new CatalogError("invalid", "A etapa de design precisa do FigCraft, que não encontrei neste computador. Instale-o ou desligue a etapa no workflow.");
-      const engines = this.real!.engines();
+      // Without any AI ready the request is kept and waits: the same is asked again when it starts.
+      if (this.real!.availability().ready) this.requireEngines(active, frozen, nodeId => everywhere ?? (replacing ? this.chosenAi(replacing.id, nodeId) : null));
       for (const node of active.nodes.filter(n => n.kind === "agent" || n.kind === "review")) {
         const agent = frozen.find(a => a.id === node.agentId)!;
-        if (!agent.bindings.some(b => engines.includes(b.provider))) throw new CatalogError("invalid", `${agent.name} usa ${listed(agent.bindings.map(b => PROVIDER_LABEL[b.provider]))}. ${agent.bindings.length === 1 ? "Essa IA não está pronta e aprovada" : "Nenhuma dessas está pronta e aprovada"} para trabalhar nos projetos. Veja em Configurações.`);
         if (agent.permissions.read !== "allow") throw new CatalogError("invalid", `${agent.name} precisa de permissão de leitura.`);
         if (node.kind === "agent" && agent.permissions.write === "approval") throw new CatalogError("invalid", `Defina a escrita de ${agent.name} como permitida ou negada. Aprovação por arquivo ainda não existe.`);
         if (node.kind === "review" && agent.permissions.write !== "deny") throw new CatalogError("invalid", `${agent.name} é revisor e não pode ter permissão de escrita.`);
@@ -275,40 +386,45 @@ export class RunService {
       if (!active.nodes.some(n => n.kind === "agent" && frozen.find(a => a.id === n.agentId)!.permissions.write === "allow")) throw new CatalogError("invalid", "Nenhum agente do fluxo pode escrever.");
     }
     const now = this.clock();
-    const all = projectParts(project);
+    const everyPart = projectParts(project);
     const module = v.moduleId === undefined || v.moduleId === null ? null
       : this.catalog.modules(project.id).find(m => m.id === v.moduleId) ?? (() => { throw new CatalogError("invalid", "O módulo não existe neste projeto."); })();
     // Without a choice, only the main folder changes.
     const chosen = new Set(module ? module.targets.map(t => t.partId) : v.partIds === undefined ? [MAIN_PART] : Array.isArray(v.partIds) ? v.partIds : []);
-    if (all.length && (!chosen.size || [...chosen].some(id => !all.some(p => p.id === id)))) throw new CatalogError("invalid", "Escolha as pastas que o agente pode alterar.");
+    if (everyPart.length && (!chosen.size || [...chosen].some(id => !everyPart.some(p => p.id === id)))) throw new CatalogError("invalid", "Escolha as pastas que o agente pode alterar.");
     const documents: { name: string; digest: string }[] = [];
+    // An extra folder that is gone, and that this request does not change, does not stop it.
+    const away = everyPart.filter(p => p.id !== MAIN_PART && !chosen.has(p.id) && readProjectContext(p.path, now).status === "unavailable");
+    const all = everyPart.filter(p => !away.includes(p));
     for (const part of all.length ? all : [null]) {
       const context = readProjectContext(part?.path ?? null, now);
-      if (context.status === "unavailable") conflict(`Contexto indisponível em ${part?.name ?? "projeto"}: ${context.detail}`);
+      if (context.status === "unavailable") conflict(`A pasta “${part?.name ?? "projeto"}” não está disponível: ${context.detail} Ela fazia parte deste pedido. Confira se foi movida ou apagada${part && part.id !== MAIN_PART ? ", ou tire a pasta do projeto" : ""}.`);
       for (const d of context.documents) if (d.digest) documents.push({ name: all.length > 1 ? `${slugify(part!.name)}/${d.name}` : d.name, digest: d.digest });
     }
+    const discover = v.discover === true && mode === "real" && deliver !== "documentos" && active.nodes.some(n => n.kind === "gate") && all.some(p => chosen.has(p.id) && !p.checks.length);
     const parts = all.length > 1 ? all.map((p): FrozenPart => ({
       slug: slugify(p.name), name: p.name, kind: p.kind, path: p.path, write: chosen.has(p.id),
-      checks: deliver !== "documentos" && p.checks.length ? p.checks : [DOCUMENT_CHECK],
+      checks: deliver !== "documentos" && p.checks.length ? p.checks : discover && chosen.has(p.id) ? [DISCOVER] : [DOCUMENT_CHECK],
       ...(mode === "real" && isPlainFolder(p.path) ? { repository: this.real!.workspaces.folderRepository(p.id === MAIN_PART ? project.id : `${project.id}-${p.id}`) } : {}),
     })) : null;
     if (mode === "real" && deliver && deliver !== "documentos" && active.nodes.some(n => n.kind === "gate")) {
       const untested = all.filter(p => chosen.has(p.id) && !p.checks.length);
-      if (untested.length) throw new CatalogError("invalid", `Para entregar código, diga como testar ${untested.map(p => p.name).join(" e ")}.`);
+      if (untested.length && !discover) throw new CatalogError("invalid", `Para entregar código, diga como testar ${untested.map(p => p.name).join(" e ")}.`);
     }
     const snapshot: RunSnapshot = {
       workflowId: workflow.id, workflowVersion: workflow.version, workflow: active, agents: frozen,
-      skills: [...new Set(frozen.flatMap(a => a.skills))].map(id => {
+      skills: [...new Set([...frozen.flatMap(a => a.skills), ...active.nodes.flatMap(n => n.skills ?? [])])].map(id => {
         const skill = this.catalog.get("skill", id);
         return { id, version: skill.version, digest: skill.digest };
       }),
       context: documents, rootPath: project.rootPath,
       ...(module ? { module: { id: module.id, name: module.name, description: module.description } } : {}),
+      rules: this.incidents.rules.of(project.id), ...(mode === "real" ? { lands: true as const } : {}), ...(discover ? { discover: true as const } : {}),
       ...(parts ? { parts } : {}),
       ...(deliver ? { deliver } : {}),
       ...(mode === "real" ? {
         // Without a command of its own, a project may only change documents.
-        checks: parts ? parts.filter(p => p.write).flatMap(p => p.checks.map(command => checkLabel({ command, part: p.slug }))) : deliver !== "documentos" && project.checks.length ? project.checks : [DOCUMENT_CHECK],
+        checks: parts ? parts.filter(p => p.write).flatMap(p => p.checks.map(command => checkLabel({ command, part: p.slug }))) : deliver !== "documentos" && project.checks.length ? project.checks : [discover ? DISCOVER : DOCUMENT_CHECK],
         ...(!parts && isPlainFolder(project.rootPath!) ? { repository: this.real!.workspaces.folderRepository(project.id) } : {}),
       } : {}),
     };
@@ -317,15 +433,72 @@ export class RunService {
     const criteria = redactSecrets(text(v.criteria, "Critérios de aceite", 4000));
     const scenario = choice(v.scenario, Object.keys(SCENARIOS) as Scenario[], "Cenário");
     return transaction(this.db, () => {
+      if (replacing) {
+        this.db.prepare("UPDATE runs SET title=?, objective=?, criteria=?, node=?, snapshot=?, version=version+1 WHERE id=? AND state='PENDING'").run(title, objective, criteria, active.start, JSON.stringify(snapshot), replacing.id);
+        this.log(replacing.id, "PEDIDO", "Você mudou o pedido antes de começar.");
+        this.checkpoint(replacing.id, "Pedido alterado", active.start);
+        return this.get(replacing.id);
+      }
       const number = Number(this.db.prepare("SELECT coalesce(max(number),0)+1 AS n FROM runs").get()!.n);
       const id = `R-${String(number).padStart(3, "0")}`;
-      this.db.prepare(`INSERT INTO runs (id, project_id, title, objective, criteria, scenario, require_approval, state, node, snapshot, counters, created_at, mode, budget_usd, pace, max_tokens, max_minutes)
-        VALUES (?,?,?,?,?,?,?,'PENDING',?,?,?,?,?,?,?,?,?)`)
-        .run(id, project.id, title, objective, criteria, scenario, requireApproval ? 1 : 0, active.start, JSON.stringify(snapshot), JSON.stringify({ retries: {}, extra: {} }), now, mode, budgetUsd, pace, limits.maxTokens, limits.maxMinutes);
+      this.db.prepare(`INSERT INTO runs (id, project_id, title, objective, criteria, scenario, require_approval, state, node, snapshot, counters, created_at, mode, budget_usd, pace, max_tokens, max_minutes, source)
+        VALUES (?,?,?,?,?,?,?,'PENDING',?,?,?,?,?,?,?,?,?,?)`)
+        .run(id, project.id, title, objective, criteria, scenario, requireApproval ? 1 : 0, active.start, JSON.stringify(snapshot), JSON.stringify({ retries: {}, extra: this.corrections(v.corrections, active) ?? {} }), now, mode, budgetUsd, pace, limits.maxTokens, limits.maxMinutes, from);
       this.log(id, "CRIADA", `Fluxo versão ${workflow.version}, com ${frozen.length} ${frozen.length === 1 ? "agente" : "agentes"}. ${snapshot.context.length ? `Documentos do projeto lidos: ${snapshot.context.length}.` : "O projeto não tinha documentos para ler."}`);
-      this.checkpoint(id, "Execução criada", active.start);
+      if (from) this.log(id, "PEDIDO", `Feita de novo a partir de ${from}.`);
+      if (everywhere) this.choose(this.get(id), everywhere, null);
+      if (away.length) this.log(id, "PASTAS", `Ficou de fora, porque não encontrei: ${away.map(p => `${p.name} (${p.path})`).join(", ")}. Este pedido não muda ${away.length === 1 ? "essa pasta" : "essas pastas"}.`);
+      this.checkpoint(id, "Pedido criado", active.start);
       return this.get(id);
     });
+  }
+
+  /** Every agent of the workflow needs an AI that is ready and released for projects. */
+  private requireEngines(workflow: Workflow, agents: RunSnapshot["agents"], chosen: (nodeId: string) => Engine | null): void {
+    const engines = this.real!.engines();
+    for (const node of workflow.nodes.filter(n => n.kind === "agent" || n.kind === "review")) {
+      const agent = agents.find(a => a.id === node.agentId)!, ai = chosen(node.id);
+      if (!whoWorks(agent.bindings, engines, ai).length) throw new CatalogError("invalid", this.nobody(agent, ai));
+    }
+  }
+  /** Why no AI can do the work of this agent, and what solves it. */
+  private nobody(agent: Agent, chosen: Engine | null): string {
+    const wanted = chosen ? [chosen] : agent.bindings.map(b => b.provider), ready = this.real!.ready(), talks = wanted.filter(id => ready.includes(id) && !this.real!.isApproved(id));
+    const names = (ids: readonly Engine[]) => listed(ids.map(id => PROVIDER_LABEL[id]));
+    return `${agent.name} usa ${names(wanted)}. ${talks.length ? `${names(talks)} ${talks.length === 1 ? "está pronta, mas só para conversar" : "estão prontas, mas só para conversar"}. Clique em “Usar também nos projetos” ou escolha outra IA para este pedido.` : `${wanted.length === 1 ? "Essa IA não está pronta" : "Nenhuma dessas está pronta"} neste computador. Escolha outra IA para este pedido, ou ative em Configurações, IAs.`}`;
+  }
+  /** The last choice of the person for this step, or for the whole request. Kept as a decision, so it has its date and its place in the history. */
+  private chosenAi(id: string, nodeId: string): Engine | null {
+    const last = this.decisions(id).findLast(d => d.kind === "ai" && [undefined, nodeId].includes(d.decision.split("@")[1]))?.decision.split("@")[0];
+    return AI_IDS.find(ai => ai === last) ?? null;
+  }
+  private choose(run: Run, ai: Engine, node: WorkflowNode | null): void {
+    const what = `${PROVIDER_LABEL[ai]} em ${node ? `“${node.name}”` : "todas as etapas"}`;
+    this.recordDecision(run, "ai", node ? `${ai}@${node.id}` : ai, what, null);
+    this.log(run.id, "TROCA", `Você escolheu ${what}.`);
+  }
+  /** The person says which AI does a step, or all of them. Nothing begins here. */
+  chooseAi(id: string, input: unknown): Run {
+    const v = record(input, "Escolha"), ai = choice(v.ai, AI_IDS, "IA"), run = this.get(id);
+    if (run.mode !== "real" || !this.real || TERMINAL.has(run.state)) return conflict("Neste pedido não dá mais para escolher a IA.");
+    if (this.isWorking(id) || this.busy.has(id)) return conflict("A IA está trabalhando nesta etapa. Interrompa ou espere ela terminar para trocar.");
+    const node = v.node === undefined || v.node === null ? null : this.node(run, text(v.node, "Etapa", 100));
+    if (node && node.kind !== "agent" && node.kind !== "review") return conflict("Nesta etapa nenhuma IA trabalha.");
+    const is = this.real.availabilityOf(ai);
+    if (!is.ready) return conflict(plainly(is.reason));
+    if (!this.real.isApproved(ai)) return conflict(`${PROVIDER_LABEL[ai]} está só para conversar. Clique antes em “Usar também nos projetos”.`);
+    return transaction(this.db, () => { this.choose(run, ai, node); return this.get(id); });
+  }
+  /** The step that waits for an AI: the one that stopped, or the first that nobody can do. Null when there is nothing to choose. */
+  private chooser(run: Run) {
+    if (run.mode !== "real" || !this.real || run.uncertain || this.isWorking(run.id) || !["PENDING", "BLOCKED"].includes(run.state) || this.asking(run.id)) return null;
+    const engines = this.real.engines(), works = (n: WorkflowNode) => n.kind === "agent" || n.kind === "review", agentOf = (n: WorkflowNode) => run.snapshot.agents.find(a => a.id === n.agentId)!;
+    const who = (n: WorkflowNode) => whoWorks(agentOf(n).bindings, engines, this.chosenAi(run.id, n.id)), nodes = run.snapshot.workflow.nodes, next = nodes.find(n => n.id === (run.resumeNode ?? run.node));
+    const node = run.state === "BLOCKED" ? next && works(next) ? next : null : nodes.find(n => works(n) && !who(n).length);
+    if (!node) return null;
+    const lack = !who(node).length;
+    return { node: node.id, name: node.name, agent: agentOf(node).name, review: node.kind === "review", wanted: this.chosenAi(run.id, node.id) ? [this.chosenAi(run.id, node.id)!] : agentOf(node).bindings.map(b => b.provider), lack: lack ? this.nobody(agentOf(node), this.chosenAi(run.id, node.id)) : "",
+      provider: lack ? null : (this.stages(run.id).findLast(s => s.nodeId === node.id)?.provider ?? who(node)[0]!.provider) as Engine };
   }
 
   /** Both limits are totals of the run, checked at each checkpoint. Null means none. */
@@ -337,25 +510,32 @@ export class RunService {
     };
     return { maxTokens: read(v.maxTokens, "Limite de tokens", 1_000_000_000), maxMinutes: read(v.maxMinutes, "Limite de tempo", 10_000) };
   }
+  /** How many times this request may go back to be corrected, in the place of the number of its flow. Null: nothing was asked. */
+  private corrections(value: unknown, workflow: Workflow): Record<string, number> | null {
+    if (value === undefined || value === null) return null;
+    if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 20) throw new CatalogError("invalid", "Vezes que pode corrigir: informe um número inteiro entre 0 e 20.");
+    return Object.fromEntries(workflow.nodes.filter(n => n.kind === "retry").map(n => [n.id, (value as number) - n.retries]));
+  }
   /** Pace and limits may change at any moment, even while an agent works. They apply from the next checkpoint. */
   control(id: string, input: unknown): Run {
     const v = record(input, "Controle");
     const run = this.get(id);
-    if (TERMINAL.has(run.state)) conflict("A execução já terminou.");
+    if (TERMINAL.has(run.state)) conflict("O pedido já terminou.");
     const pace = choice(v.pace ?? run.pace, PACES, "Ritmo");
-    const { maxTokens, maxMinutes } = this.limits({ maxTokens: run.maxTokens, maxMinutes: run.maxMinutes, ...v });
+    const { maxTokens, maxMinutes } = this.limits({ maxTokens: run.maxTokens, maxMinutes: run.maxMinutes, ...v }), extra = this.corrections(v.corrections, run.snapshot.workflow);
     return transaction(this.db, () => {
       this.db.prepare("UPDATE runs SET pace=?, max_tokens=?, max_minutes=?, version=version+1 WHERE id=?").run(pace, maxTokens, maxMinutes, id);
-      if (pace !== run.pace) this.log(id, "RITMO", { etapa: "Vai parar no próximo checkpoint.", decisao: "Vai parar só quando precisar de você.", fim: "Vai seguir sozinha até a aprovação final." }[pace]);
+      if (extra) { this.update(this.get(id), { counters: { ...this.get(id).counters, extra: { ...run.counters.extra, ...extra } } }); this.log(id, "LIMITE", `Pode corrigir até ${v.corrections} ${v.corrections === 1 ? "vez" : "vezes"}.`); }
+      if (pace !== run.pace) this.log(id, "RITMO", { etapa: "Vai parar no próximo checkpoint.", decisao: "Vai parar só quando precisar de você.", fim: "Vai seguir sozinho até a aprovação final." }[pace]);
       if (maxTokens !== run.maxTokens || maxMinutes !== run.maxMinutes) this.log(id, "LIMITE", `Tokens: ${maxTokens ?? "sem limite"}. Tempo de trabalho: ${maxMinutes === null ? "sem limite" : `${maxMinutes} min`}.`);
       return this.get(id);
     });
   }
   /** What the run used so far. Waiting for a person does not count as time. */
-  used(id: string): Readonly<{ tokens: number; ms: number }> {
+  used(id: string): Readonly<{ tokens: number; ms: number; unknown: number }> {
     const outputs = this.outputs(id).filter(o => o.kind === "agent" || o.kind === "claude");
     return {
-      tokens: outputs.reduce((sum, o) => sum + (o.body.tokens ?? 0), 0),
+      tokens: outputs.reduce((sum, o) => sum + (o.body.tokens ?? 0), 0), unknown: outputs.filter(o => o.body.tokens === null || o.body.tokens === undefined).length,
       ms: this.stages(id).filter(s => s.kind !== "approval").reduce((sum, s) => sum + ((s.finishedAt ?? this.clock()) - s.startedAt), 0),
     };
   }
@@ -366,13 +546,17 @@ export class RunService {
     return null;
   }
   /** Median of finished real runs, for the estimate shown before a new one. */
-  history(projectId?: string): Readonly<{ runs: number; tokens: number; ms: number; costUsd: number }> | null {
+  history(projectId?: string): Readonly<{ runs: number; tokens: number; ms: number; costUsd: number; range: Spent; /** By what was to be delivered. */ similar: Readonly<Partial<Record<Deliver, Spent & Readonly<{ runs: number }>>>> }> | null {
     const done = this.list().filter(r => r.mode === "real" && r.state === "COMPLETED" && (projectId === undefined || r.projectId === projectId)).slice(0, 20);
     if (!done.length) return null;
     const middle = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
     const used = done.map(r => this.used(r.id));
     const cost = done.map(r => this.outputs(r.id).reduce((sum, o) => sum + (o.kind === "agent" || o.kind === "claude" ? o.body.costUsd ?? 0 : 0), 0));
-    return { runs: done.length, tokens: middle(used.map(u => u.tokens)), ms: middle(used.map(u => u.ms)), costUsd: middle(cost) };
+    // Without the shortest and the longest, when there are enough of them.
+    const span = (values: number[]): readonly [number, number] => { const all = [...values].sort((a, b) => a - b), cut = all.length >= 5 ? 1 : 0; return [all[cut]!, all[all.length - 1 - cut]!]; };
+    const rangeOf = (some: typeof used): Spent => ({ ms: span(some.map(u => u.ms)), tokens: span(some.map(u => u.tokens)) });
+    const similar = Object.fromEntries(DELIVERS.flatMap(d => { const some = used.filter((_, i) => done[i]!.snapshot.deliver === d); return some.length ? [[d, { runs: some.length, ...rangeOf(some) }]] : []; }));
+    return { runs: done.length, tokens: middle(used.map(u => u.tokens)), ms: middle(used.map(u => u.ms)), costUsd: middle(cost), range: rangeOf(used), similar };
   }
 
   /**
@@ -400,18 +584,19 @@ export class RunService {
           const small = ["finish", "retry"].includes(this.node(next, next.node!).kind);
           return small || (untilDecision ?? pace !== "etapa") ? next.node : null;
         });
-      } finally { this.working.delete(id); }
+      } finally { this.working.delete(id); this.queued.delete(id); this.live.delete(id); }
       return this.get(id);
     });
   }
   requireAdvance(id: string): void {
     const run = this.get(id);
-    if (run.state === "BLOCKED" || (run.state === "AWAITING_APPROVAL" && !this.decidesAlone(run)) || TERMINAL.has(run.state)) conflict("A execução não avança neste estado.");
-    if (this.busy.has(id)) conflict("Outra ação está em andamento nesta execução.");
+    if (run.state === "BLOCKED" || (run.state === "AWAITING_APPROVAL" && !this.decidesAlone(run)) || TERMINAL.has(run.state)) conflict("O pedido não avança neste estado.");
+    if (this.busy.has(id)) conflict("Outra ação está em andamento neste pedido.");
     if (this.drafts(id).length) conflict("Há comentários seus que ainda não foram enviados. Envie ou apague antes de continuar.");
     if (run.mode === "real") {
       const available = this.real?.availability();
-      if (!available?.ready) conflict(available?.reason ?? "A execução real não está disponível.");
+      if (!available?.ready) conflict(plainly(available?.reason));
+      if (run.state === "PENDING") this.requireEngines(run.snapshot.workflow, run.snapshot.agents, nodeId => this.chosenAi(id, nodeId));
     }
   }
   /** Real stages take minutes: the caller gets control back and follows by polling. */
@@ -424,19 +609,19 @@ export class RunService {
         if (open) this.closeStage(open.id, "UNKNOWN", "Interrompida por uma falha do Primorion.");
         this.block(run, `Falha do Primorion: ${error instanceof Error ? error.message : "desconhecida"}`, open?.id ?? null, run.node, open !== undefined);
       });
-    });
+    }).catch(lost);
     this.pending.add(work);
     void work.finally(() => this.pending.delete(work));
   }
   /** Ends the running program and everything it started, and undoes the unfinished stage. */
   stop(id: string): void {
-    const abort = this.working.get(id) ?? conflict("Nada está rodando nesta execução.");
+    const abort = this.working.get(id) ?? conflict("Nada está rodando neste pedido.");
     this.log(id, "PARADA", "Interrupção pedida pelo responsável.");
     abort.abort();
   }
   /** Ends whatever is running in every run. Each one undoes its unfinished stage and can be resumed later. */
   stopAll(): number {
-    for (const [id, abort] of this.working) { this.log(id, "PARADA", "Interrompida por “Parar os agentes”."); abort.abort(); }
+    for (const [id, abort] of this.working) { this.log(id, "PARADA", "Interrompido por “Parar os agentes”."); abort.abort(); }
     return this.working.size;
   }
   async shutdownWhenIdle(): Promise<void> { await Promise.allSettled(this.pending); }
@@ -447,8 +632,8 @@ export class RunService {
 
   // --- Conversation ---
 
-  private say(run: string, author: RunMessage["author"], body: string, stageId: string | null = null, question: number | null = null): void {
-    this.db.prepare("INSERT INTO messages (run_id, author, stage_id, question, body, at) VALUES (?,?,?,?,?,?)").run(run, author, stageId, question, body, this.clock());
+  private say(run: string, author: RunMessage["author"], body: string, stageId: string | null = null, question: number | null = null, at = this.clock()): void {
+    this.db.prepare("INSERT INTO messages (run_id, author, stage_id, question, body, at) VALUES (?,?,?,?,?,?)").run(run, author, stageId, question, body, at);
   }
   /** Answers every open question. The caller then advances the run. */
   async answerQuestions(id: string, input: unknown): Promise<Run> {
@@ -461,9 +646,11 @@ export class RunService {
       if (v.round !== asking.stageId) conflict("As perguntas mudaram desde que a tela foi aberta. Leia as novas antes de responder.");
       const given = Array.isArray(v.answers) ? v.answers : [];
       if (given.length !== asking.questions.length) throw new CatalogError("invalid", "Responda todas as perguntas.");
-      given.forEach((body, i) => this.say(id, "voce", redactSecrets(text(body, "Resposta", 2000)), asking.stageId, i));
+      if (asking.stageId === `${id}${TESTS_ROUND}`) this.learnTests(run, this.untested(run).map((p, i) => { const said = String(given[i]).trim(), one = testChoices(p.folder).find(c => c.language === said); if (!one && said !== ONLY_TEXT) throw new CatalogError("invalid", "Escolha uma das opções, para o Primorion saber quais comandos rodar."); return { slug: p.slug, commands: one?.commands ?? [DOCUMENT_CHECK] }; }));
+      // Sent together, they have one moment: the conversation shows them in one line.
+      const at = this.clock(); given.forEach((body, i) => this.say(id, "voce", redactSecrets(text(body, "Resposta", 2000)), asking.stageId, i, at));
       this.recordDecision(run, "answers", "answered", `${given.length} ${given.length === 1 ? "resposta" : "respostas"}`, asking.stageId);
-      this.log(id, "RESPOSTAS", "Você respondeu às perguntas. A execução continua.");
+      this.log(id, "RESPOSTAS", "Você respondeu às perguntas. O pedido continua.");
       const node = this.node(run, run.resumeNode);
       this.update(run, { state: stateFor(node, run), node: node.id, resumeNode: null, blockedReason: null });
       this.checkpoint(id, "Perguntas respondidas", node.id);
@@ -472,22 +659,26 @@ export class RunService {
   }
   /** A question of the operator to the AI, between stages. It reads the result and changes nothing. */
   ask(id: string, input: unknown): Run {
-    const v = record(input, "Mensagem"), body = redactSecrets(text(v.body, "Mensagem", 4000));
+    const v = record(input, "Mensagem"), all = this.messages(id), asked = v.again === true ? all.findLastIndex(m => m.author === "voce") : all.length;
+    // Again: the last message, when no answer came to it. It is not written twice.
+    if (v.again === true && (asked < 0 || all[asked]!.question !== null || !all.at(-1)!.ended)) return conflict("Não há resposta para pedir de novo.");
+    const body = all[asked]?.body ?? redactSecrets(text(v.body, "Mensagem", 4000));
     const run = this.get(id);
-    if (run.mode !== "real" || !run.workspace || !this.real) return conflict("A conversa começa quando a execução começar.");
-    if (this.isWorking(id) || this.busy.has(id)) return conflict("A IA está trabalhando nesta execução. Espere ela terminar a etapa.");
+    if (run.mode !== "real" || !run.workspace || !this.real) return conflict("A conversa começa quando o pedido começar.");
+    if (this.isWorking(id) || this.busy.has(id)) return conflict("A IA está trabalhando neste pedido. Espere ela terminar a etapa.");
     if (run.uncertain) return conflict("Reconcilie o efeito incerto antes.");
     // Any ready AI can talk. Approval is for working on the project, and here it only reads.
     const engine = v.ai === undefined ? this.real.ready()[0] : choice(v.ai, AI_IDS, "IA");
-    if (!engine) return conflict(this.real.availability().reason);
+    if (!engine) return conflict(plainly(this.real.availability().reason));
     const available = this.real.availabilityOf(engine);
     if (!available.ready) return conflict(available.reason);
-    const earlier = this.messages(id), abort = new AbortController();
-    this.say(id, "voce", body);
-    this.busy.add(id); this.working.set(id, abort); this.talking.add(id);
+    const earlier = all.slice(0, asked), abort = new AbortController();
+    if (v.again !== true) this.say(id, "voce", body);
+    this.busy.add(id); this.working.set(id, abort); this.talking.set(id, { at: this.clock(), ai: engine });
     const work = this.reply(engine, run, earlier, body, abort.signal)
-      .catch(error => this.say(id, "harness", abort.signal.aborted ? "Você interrompeu a resposta." : `Não consegui a resposta: ${redactSecrets(error instanceof Error ? error.message : "erro desconhecido").slice(0, 300)}`))
-      .finally(() => { this.busy.delete(id); this.working.delete(id); this.talking.delete(id); });
+      .catch(error => this.say(id, "harness", abort.signal.aborted ? HALTED : `${UNANSWERED}${redactSecrets(error instanceof Error ? error.message : "erro desconhecido").slice(0, 300)}`))
+      .finally(() => { this.busy.delete(id); this.working.delete(id); this.talking.delete(id); })
+      .catch(lost);
     this.pending.add(work);
     void work.finally(() => this.pending.delete(work));
     return run;
@@ -512,7 +703,7 @@ export class RunService {
   private reviewable(id: string): Run & { baseCommit: string; candidate: string } {
     const run = this.get(id);
     if (run.mode !== "real" || !run.workspace || !run.baseCommit || !run.candidate || run.candidate === run.baseCommit) return conflict("Ainda não há resultado para revisar.");
-    if (TERMINAL.has(run.state)) conflict("Esta execução já terminou. Para mudar algo, crie outra.");
+    if (TERMINAL.has(run.state)) conflict("Este pedido já terminou. Para mudar algo, crie outro.");
     if (this.isWorking(id)) conflict("Um agente está trabalhando nestes arquivos. Espere ele terminar.");
     if (run.uncertain) conflict("Reconcilie o efeito incerto antes.");
     return run as Run & { baseCommit: string; candidate: string };
@@ -616,27 +807,53 @@ export class RunService {
   async decide(id: string, input: unknown): Promise<Run> {
     const v = record(input, "Decisão");
     const approved = choice(v.decision, ["approved", "rejected"] as const, "Decisão") === "approved";
-    const reason = redactSecrets(text(v.reason, "Motivo", 1000));
+    const reason = redactSecrets(text(v.reason, "Motivo", 1000, approved));
     return this.exclusive(id, async () => {
+      if (approved && v.aware !== true) await this.beforeApproval(this.get(id), false);
+      return this.settle(id, approved, reason, v.fingerprint);
+    });
+  }
+  private async settle(id: string, approved: boolean, reason: string, fingerprint: unknown): Promise<Run> {
       const waiting = this.get(id);
       const exposed = approved && waiting.state === "AWAITING_APPROVAL" && waiting.node && this.node(waiting, waiting.node).kind === "approval" ? await this.exposed(waiting) : null;
       if (exposed) conflict(`Este resultado não pode ser aprovado. ${exposed}`);
       return transaction(this.db, () => {
       const run = this.get(id);
-      if (run.state !== "AWAITING_APPROVAL" || !run.node) return conflict("Não há aprovação pendente nesta execução.");
-      if (v.fingerprint !== this.fingerprint(run)) conflict("O resultado mudou desde que a tela foi aberta. Revise de novo.");
+      if (run.state !== "AWAITING_APPROVAL" || !run.node) return conflict("Não há aprovação pendente neste pedido.");
+      if (fingerprint !== this.fingerprint(run)) conflict("O resultado mudou desde que a tela foi aberta. Revise de novo.");
       if (approved && this.drafts(id).length) conflict("Há comentários seus que ainda não foram enviados. Envie ou apague antes de aprovar.");
       return this.applyDecision(run, approved, reason, false);
       });
-    });
+  }
+  /** The person learns that the project changed before saying yes, and not when nothing else can be done. */
+  private async beforeApproval(run: Run, bringing: boolean, rest = false): Promise<void> {
+    if (run.mode !== "real" || run.state !== "AWAITING_APPROVAL" || !isFinalApproval(run.snapshot.workflow, run.node)) return;
+    const { conflicts, refusal, kind } = await this.landing(run.id);
+    if (bringing && refusal) conflict(refusal);
+    if (!conflicts.length || (rest && kind === "pasta")) return;
+    throw new CatalogError("conflict", `O projeto mudou depois do início do pedido, em ${conflicts.length === 1 ? "um arquivo que" : `${conflicts.length} arquivos que`} este resultado também muda. ${kind === "pasta" ? "Você pode trazer só o resto, ou devolver à IA com a pasta atual." : "Você pode devolver à IA com a pasta atual."}`, conflicts.map(c => ({ nodeId: null, message: c.path })), { conflicts });
   }
   /** The approval of the result is always of a person, whatever the pace. */
   private decidesAlone(run: Run): boolean {
-    return run.state === "AWAITING_APPROVAL" && run.pace === "fim" && !isFinalApproval(run.snapshot.workflow, run.node);
+    if (run.state !== "AWAITING_APPROVAL" || run.pace !== "fim" || isFinalApproval(run.snapshot.workflow, run.node)) return false;
+    return run.snapshot.workflow.nodes.find(n => n.id === run.node)?.kind !== "gate" || this.testsAllowed(run);
+  }
+  /**
+   * The tests of the project run on the computer of the person, with their access and with the internet, and that includes the code
+   * that the AI just wrote. So, whatever the pace, a person says yes once in each request, before the first test, and again when a
+   * command is not one of those that ran with that yes. What was allowed is read from what is already kept: the yes, and the tests that ran after it.
+   */
+  private testsAllowed(run: Run): boolean {
+    const yes = this.decisions(run.id).findLast(d => d.kind === "checks" && d.decision === "approved");
+    if (!yes) return false;
+    const ran = this.outputs(run.id).find(o => o.kind === "checks" && o.at >= yes.at)?.body as StageChecks | undefined;
+    if (!ran) return false;
+    const allowed = new Set(ran.checks.map(c => c.command));
+    return plannedChecks(run).filter(c => !isBuiltIn(c.command)).every(c => allowed.has(checkLabel(c)));
   }
   /** Only with the pace “fim”, chosen by the operator. Recorded apart from human decisions. */
   private decideAlone(run: Run): Run {
-    if (!this.decidesAlone(run)) return conflict("Esta execução espera a sua decisão.");
+    if (!this.decidesAlone(run)) return conflict("Este pedido espera a sua decisão.");
     return transaction(this.db, () => this.applyDecision(this.get(run.id), true, "Você escolheu seguir até o fim sem perguntar.", true));
   }
   private applyDecision(run: Run, approved: boolean, reason: string, automatic: boolean): Run {
@@ -645,16 +862,16 @@ export class RunService {
       const suffix = automatic ? "-auto" : "";
       if (node.kind === "gate") {
         this.recordDecision(run, `checks${suffix}`, approved ? "approved" : "rejected", reason, null);
-        this.log(id, "AUTORIZAÇÃO", `${automatic ? "Automática. " : ""}${approved ? "Verificações autorizadas" : "Verificações negadas"} para ${shortState(run.candidate ?? "")}: ${reason}`);
-        if (!approved) return this.block(run, "Você não autorizou rodar as verificações.", null, this.lastAuthor(run.id), false);
+        this.log(id, "AUTORIZAÇÃO", `${automatic ? "Automática. " : ""}${approved ? "Verificações autorizadas" : "Verificações negadas"} para ${shortState(run.candidate ?? "")}${reason ? `: ${reason}` : "."}`);
+        if (!approved) return this.block(run, "Você não autorizou rodar as verificações.", null, this.lastAuthor(run.id), false, run.node, "negada");
         this.update(run, { state: "VALIDATING" });
         return this.get(id);
       }
       const stageId = this.openStage(run, node, null);
       this.closeStage(stageId, approved ? "SUCCEEDED" : "REJECTED", reason);
       this.recordDecision(run, `approval${suffix}`, approved ? "approved" : "rejected", reason, stageId);
-      this.log(id, "APROVAÇÃO", automatic ? `Automática, sem ninguém olhar o resultado. ${reason}` : `${approved ? "Aprovada" : "Negada"} pelo responsável: ${reason}`, stageId);
-      const next = this.follow(run, node, approved ? "success" : "failure", approved ? null : "Aprovação humana negada.");
+      this.log(id, "APROVAÇÃO", automatic ? `Automática, sem ninguém olhar o resultado. ${reason}` : `${approved ? "Aprovada" : "Negada"} pelo responsável${reason ? `: ${reason}` : "."}`, stageId);
+      const next = this.follow(run, node, approved ? "success" : "failure", approved ? null : "Aprovação humana negada.", null, "negada");
       // After a person approves, only the closing check is left; there is no reason to ask again.
       return !automatic && next.state === "VERIFYING" ? this.finish(next) : next;
   }
@@ -671,6 +888,7 @@ export class RunService {
       if (before.workspace && this.real) {
         // The statement is applied to the run's own folder, so the next stage starts from a known commit.
         const space = this.space(before);
+        try { await space.head(); } catch (error) { conflict(`${error instanceof Error ? error.message : "A cópia de trabalho não pôde ser lida."} Se o projeto mudou de lugar ou a cópia foi apagada, cancele este pedido e faça de novo.`); }
         if (finding === "applied") await space.commit(`${id}: resultado confirmado pelo responsável`);
         else await space.restore();
         candidate = await space.head();
@@ -683,7 +901,7 @@ export class RunService {
       const next = applied && run.resumeNode ? nextNode(run.snapshot.workflow, run.resumeNode, "success") : run.resumeNode;
       this.recordDecision(run, "reconciliation", finding, evidence, null);
       this.log(id, "RECONCILIAÇÃO", `${applied ? "Efeito confirmado; a etapa não será repetida" : "Efeito não aplicado; a etapa pode ser refeita"}. Evidência: ${evidence}`);
-      this.update(run, { uncertain: false, resumeNode: next, candidate, blockedReason: "Efeito reconciliado. Retomada aguarda autorização." });
+      this.update(run, { uncertain: false, stopped: "interrompida", resumeNode: next, candidate, blockedReason: "Efeito reconciliado. Retomada aguarda autorização." });
       this.checkpoint(id, "Efeito reconciliado", next);
       return this.get(id);
       });
@@ -692,10 +910,21 @@ export class RunService {
 
   async resume(id: string, input: unknown): Promise<Run> {
     const v = record(input, "Retomada");
-    const reason = redactSecrets(text(v.reason, "Motivo", 1000));
-    return this.exclusive(id, async () => transaction(this.db, () => {
+    const reason = redactSecrets(text(v.reason, "Motivo", 1000, true));
+    return this.exclusive(id, async () => {
+      // Asked first of a run that can go on, so that nothing is put in the folder in vain.
+      const before = this.get(id), kept = v.keep === true ? this.kept(before) ?? conflict("Não há trabalho guardado para continuar.") : null;
+      if (kept && v.checkpoint !== undefined && v.checkpoint !== null) conflict("O trabalho guardado só continua da etapa em que parou.");
+      let candidate = before.candidate;
+      if (kept) {
+        const space = this.space(before);
+        if (await space.head() !== before.candidate) conflict("A cópia de trabalho mudou fora do Primorion.");
+        try { await space.take(kept.state); await space.commit(`${id}: trabalho recuperado`); candidate = await space.head(); }
+        catch (error) { await space.rewind(before.candidate!); throw error; }
+      }
+      try { return transaction(this.db, () => {
       const run = this.get(id);
-      if (run.state !== "BLOCKED") conflict("Só uma execução bloqueada pode ser retomada.");
+      if (run.state !== "BLOCKED") conflict("Só um pedido bloqueado pode ser retomado.");
       if (run.uncertain) conflict("Reconcilie o efeito incerto antes de retomar.");
       if (this.asking(id)) conflict("A IA fez perguntas. Responda para continuar.");
       const points = this.checkpoints(id);
@@ -708,7 +937,7 @@ export class RunService {
         }
         target = point.nextNode;
       }
-      if (!target) return conflict("Não há ponto seguro de retomada. Inicie uma nova execução.");
+      if (!target) return conflict("Não há ponto seguro de retomada. Inicie um novo pedido.");
       const node = this.node(run, target);
       // The exhausted counter is kept; the operator grants exactly one more round.
       const extra = { ...run.counters.extra };
@@ -716,44 +945,143 @@ export class RunService {
         if ((run.counters.retries[retry.id] ?? 0) >= retry.retries + (extra[retry.id] ?? 0)) extra[retry.id] = (extra[retry.id] ?? 0) + 1;
       }
       this.recordDecision(run, "resume", target, reason, null);
-      this.log(id, "RETOMADA", `Autorizada a partir de “${node.name}”: ${reason}`);
-      this.update(run, { state: stateFor(node, run), node: target, resumeNode: null, blockedReason: null, counters: { ...run.counters, extra } });
+      if (kept) this.recordDecision(run, "keep", "kept", `${kept.files} ${kept.files === 1 ? "arquivo" : "arquivos"}`, null);
+      this.log(id, "RETOMADA", `Autorizada a partir de “${node.name}”${kept ? ", com o trabalho que estava guardado" : ""}${reason ? `: ${reason}` : "."}`);
+      this.update(run, { state: stateFor(node, run), node: target, resumeNode: null, blockedReason: null, candidate, counters: { ...run.counters, extra } });
       return this.get(id);
-    }));
+      }); } catch (error) { if (kept) await this.space(before).rewind(before.candidate!); throw error; }
+    });
   }
 
-  /** Projects without Git: copies the approved result to the project's folder. */
+  // --- Bringing the result to the project ---
+
+  private targets(run: Run) { return run.snapshot.parts?.filter(p => p.write).map(p => ({ slug: p.slug as string | null, path: p.path, repository: p.repository ?? null })) ?? (run.snapshot.rootPath ? [{ slug: null, path: run.snapshot.rootPath, repository: run.snapshot.repository ?? null }] : []); }
+  private applied(id: string): boolean { return !!this.db.prepare("SELECT 1 FROM decisions WHERE run_id=? AND kind='apply' AND decision='applied'").get(id); }
+  /** Approved results that are still only in the copy of the Primorion. */
+  waiting(run: Run): boolean { return run.mode === "real" && run.state === "COMPLETED" && !!run.workspace && run.candidate !== run.baseCommit && (!!run.snapshot.lands || plainTargets(run).length > 0) && !this.applied(run.id); }
+
+  /** What bringing the result would find now. Changes nothing. */
+  async landing(id: string): Promise<Landing> {
+    const run = this.get(id), targets = this.targets(run), none = { kind: null, applied: this.applied(id), files: 0, conflicts: [], refusal: null } as const;
+    if (run.mode !== "real" || !run.baseCommit || !run.candidate || run.candidate === run.baseCommit || !targets.length) return none;
+    const kind = targets.every(t => t.repository) ? "pasta" : targets.some(t => t.repository) ? "misto" : "git";
+    if (none.applied || run.state === "CANCELLED") return { ...none, kind };
+    let files = 0;
+    const conflicts: { folder: string; path: string }[] = [], refusals: string[] = [];
+    for (const t of targets) try {
+      const candidate = commitOf(run.candidate, t.slug), one = t.repository ? { ...await previewFolder({ root: t.path, repository: t.repository, base: commitOf(run.baseCommit, t.slug), candidate }), refusal: null } : await previewMerge({ root: t.path, candidate, message: "" });
+      files += one.files;
+      conflicts.push(...one.conflicts.map(path => ({ folder: t.path, path: t.slug ? `${t.slug}/${path}` : path })));
+      if (one.refusal) refusals.push(one.refusal);
+    } catch (error) { if (!(error instanceof GitError)) throw error; refusals.push(error.message); }
+    return { ...none, kind, files, conflicts, refusal: refusals.join(" ") || null };
+  }
+
+  /** Copies the approved result to plain folders, and joins it in the open branch of the ones with Git. Nothing is sent anywhere. */
   async apply(id: string, input: unknown): Promise<Run> {
     const v = record(input, "Aplicação");
     return this.exclusive(id, async () => {
+      if (v.fingerprint !== this.fingerprint(this.get(id))) conflict("O resultado mudou desde que a tela foi aberta. Revise de novo.");
+      return this.bringTo(id, v.rest === true);
+    });
+  }
+  private async bringTo(id: string, rest: boolean): Promise<Run> {
+    const run = this.get(id), targets = this.targets(run);
+    if (run.mode !== "real" || run.state !== "COMPLETED" || !targets.length || !run.baseCommit || !run.candidate) return conflict("Só o resultado aprovado de um pedido real pode ser trazido para o projeto.");
+    if (this.applied(id)) conflict("O resultado já foi aplicado.");
+    const plain = targets.flatMap(t => t.repository ? [{ root: t.path, repository: t.repository, base: commitOf(run.baseCommit!, t.slug), candidate: commitOf(run.candidate!, t.slug) }] : []), merges = targets.filter(t => !t.repository).map(t => ({ root: t.path, candidate: commitOf(run.candidate!, t.slug), message: `${run.id}: ${run.title}` }));
+    if (rest && merges.length) conflict("Em projeto com Git, o resultado vem inteiro ou não vem. Devolva à IA com a pasta atual para resolver os conflitos.");
+    // Folders are looked at before anything is joined, and what was joined goes back if they fail.
+    if (!rest) for (const p of plain) { const { conflicts } = await previewFolder(p); if (conflicts.length) await applyToFolders([p]); }
+    const merged = await mergeResults(merges);
+    let copied: Awaited<ReturnType<typeof applyToFolders>>;
+    try { copied = await applyToFolders(plain, rest); } catch (error) { await merged.undo(); throw error; }
+    const count = merged.count + copied.count, { left } = copied;
+    return transaction(this.db, () => {
+      const summary = `${count} ${count === 1 ? "arquivo alterado" : "arquivos alterados"}`, missing = left.length ? ` Ficaram de fora, porque mudaram na pasta: ${left.slice(0, 20).join(", ")}${left.length > 20 ? ` e mais ${left.length - 20}` : ""}.` : "";
+      this.recordDecision(run, "apply", left.length ? "partial" : "applied", `${summary} em ${targets.map(t => t.path).join(", ")}.${missing}`, null);
+      this.log(id, "APLICADA", `Resultado ${merges.length ? "juntado no projeto" : `copiado para ${targets.length > 1 ? "as pastas" : "a pasta"} do projeto`}: ${summary}.${missing}`);
+      return this.get(id);
+    });
+  }
+  /** One click: approves and brings. What would stop the second part is said before the first. */
+  async approveAndBring(id: string, input: unknown): Promise<Run> {
+    const v = record(input, "Aprovação"), reason = redactSecrets(text(v.reason, "Motivo", 1000, true)), rest = v.rest === true;
+    return this.exclusive(id, async () => {
       const run = this.get(id);
-      const targets = plainTargets(run);
-      if (run.state !== "COMPLETED" || !targets.length || !run.baseCommit || !run.candidate) return conflict("Só o resultado aprovado de um projeto sem Git pode ser aplicado.");
-      if (this.decisions(id).some(d => d.kind === "apply")) conflict("O resultado já foi aplicado.");
-      if (v.fingerprint !== this.fingerprint(run)) conflict("O resultado mudou desde que a tela foi aberta. Revise de novo.");
-      const count = await applyToFolders(targets.map(t => ({ root: t.path, repository: t.repository, base: commitOf(run.baseCommit!, t.slug), candidate: commitOf(run.candidate!, t.slug) })));
-      transaction(this.db, () => {
-        const summary = `${count} ${count === 1 ? "arquivo alterado" : "arquivos alterados"}`;
-        this.recordDecision(run, "apply", "applied", `${summary} em ${targets.map(t => t.path).join(", ")}`, null);
-        this.log(id, "APLICADA", `Resultado copiado para ${targets.length > 1 ? "as pastas" : "a pasta"} do projeto: ${summary}.`);
+      if (run.mode !== "real" || run.state !== "AWAITING_APPROVAL" || !isFinalApproval(run.snapshot.workflow, run.node)) conflict("Não há resultado final esperando a sua aprovação.");
+      await this.beforeApproval(run, true, rest);
+      const done = await this.settle(id, true, reason, v.fingerprint);
+      return done.state === "COMPLETED" ? this.bringTo(id, rest) : done;
+    });
+  }
+
+  /** The project moved on: its current state is joined to the work, and what depends on it is done again. The caller then advances the run. */
+  async refresh(id: string, input: unknown): Promise<Run> {
+    const v = record(input, "Atualização"), reason = redactSecrets(text(v.reason, "Motivo", 1000, true));
+    return this.exclusive(id, async () => {
+      const run = this.get(id);
+      const waits = run.state === "AWAITING_APPROVAL" && isFinalApproval(run.snapshot.workflow, run.node);
+      if (run.mode !== "real" || !run.workspace || !run.baseCommit || !run.candidate || (!waits && run.state !== "COMPLETED")) return conflict("Só um resultado pronto pode voltar para a IA com a pasta atual.");
+      if (run.state === "COMPLETED" && this.applied(id)) conflict("O resultado já está no projeto. Para mudar algo, crie outro pedido.");
+      if (this.drafts(id).length) conflict("Há comentários seus que ainda não foram enviados. Envie ou apague antes de continuar.");
+      const space = this.space(run), node = this.writer(run);
+      if (await space.head() !== run.candidate) conflict("A cópia de trabalho mudou fora do Primorion.");
+      for (const t of this.targets(run)) { const no = t.repository ? null : await unready(t.path); if (no) conflict(no); else if (t.repository) await snapshotFolder(t.path, t.repository); }
+      await space.restore();
+      let joined: Awaited<ReturnType<typeof space.bring>>, candidate: string;
+      try { joined = await space.bring(run.baseCommit, async part => (await git(part.root, ["rev-parse", "HEAD"])).trim()); candidate = await space.head(); }
+      catch (error) { await space.rewind(run.candidate); throw error; }
+      const { conflicts, base } = joined;
+      return transaction(this.db, () => {
+        const current = this.get(id), stageId = this.openStage(current, node, null);
+        this.closeStage(stageId, "SUCCEEDED", "Juntado com a pasta atual do projeto");
+        this.update(current, { candidate, baseCommit: base, finishedAt: null });
+        const said = conflicts.length ? `O projeto mudou no mesmo lugar que este trabalho. Resolva as marcas de conflito (<<<<<<< e >>>>>>>), mantendo o que o projeto tem de novo e o que a tarefa pede, em: ${conflicts.join(", ")}.${reason ? ` ${reason}` : ""}` : reason || "O projeto mudou e foi juntado sem conflito.";
+        this.recordDecision(this.get(id), "refresh", conflicts.length ? "conflicts" : "clean", said, stageId);
+        this.log(id, "PASTA ATUAL", conflicts.length ? `Juntei a pasta atual do projeto. A IA vai resolver ${conflicts.length} ${conflicts.length === 1 ? "conflito" : "conflitos"}: ${conflicts.slice(0, 20).join(", ")}.` : "Juntei a pasta atual do projeto, sem conflito. O que vem depois da escrita será feito de novo.", stageId);
+        const target = conflicts.length || reason ? node.id : nextNode(current.snapshot.workflow, node.id, "success") ?? node.id, next = this.node(current, target);
+        this.update(this.get(id), { state: stateFor(next, current), node: next.id, resumeNode: null, blockedReason: null });
+        this.checkpoint(id, "Juntada com a pasta atual", next.id);
+        return this.get(id);
       });
+    });
+  }
+
+  /** The copy of a run that ended for good. The history stays; what changed can no longer be seen file by file. */
+  async clean(id: string): Promise<Run> {
+    return this.exclusive(id, async () => {
+      const run = this.get(id);
+      if (!run.workspace) return conflict("Este pedido não tem cópia de trabalho.");
+      if (run.state !== "CANCELLED" && !(run.state === "COMPLETED" && this.applied(id))) conflict("A cópia só pode ser apagada depois de cancelar o pedido ou de trazer o resultado.");
+      await this.space(run).erase(run.state === "CANCELLED", id);
+      this.log(id, "LIMPEZA", "Você apagou a cópia de trabalho.");
+      this.update(run, { workspace: null });
       return this.get(id);
     });
   }
 
   async cancel(id: string, input: unknown): Promise<Run> {
-    const reason = redactSecrets(text(record(input, "Cancelamento").reason, "Motivo", 1000));
-    return this.exclusive(id, async () => transaction(this.db, () => {
+    const v = record(input, "Cancelamento"), reason = redactSecrets(text(v.reason, "Motivo", 1000));
+    return this.exclusive(id, async () => {
+      const done = transaction(this.db, () => {
       const run = this.get(id);
-      if (TERMINAL.has(run.state)) conflict("A execução já terminou.");
-      if (run.uncertain) conflict("Reconcilie o efeito incerto antes de cancelar.");
+      if (TERMINAL.has(run.state)) conflict("O pedido já terminou.");
+      // Leaving is always possible: what was not checked is said, and the copy stays unless the person asks otherwise.
+      if (run.uncertain) this.log(id, "RECONCILIAÇÃO", "Cancelado sem conferir o que a última etapa alterou na cópia de trabalho. A pasta do projeto não foi mexida.");
       this.grants.revokeRun(id);
       this.leases.releaseRun(id, "cancelled", this.clock());
       this.recordDecision(run, "cancel", "cancelled", reason, null);
       this.log(id, "CANCELADA", reason);
-      this.update(run, { state: "CANCELLED", finishedAt: this.clock(), blockedReason: null });
+      this.update(run, { state: "CANCELLED", uncertain: false, finishedAt: this.clock(), blockedReason: null });
       return this.get(id);
-    }));
+      });
+      if (v.discard !== true || !done.workspace) return done;
+      // The run is already cancelled: a copy that could not go is only told.
+      try { await this.space(done).erase(true, id); this.update(done, { workspace: null }); this.log(id, "LIMPEZA", "A cópia de trabalho foi apagada."); }
+      catch (error) { this.log(id, "LIMPEZA", `Não consegui apagar a cópia de trabalho: ${error instanceof Error ? error.message : "erro desconhecido"}`); }
+      return this.get(id);
+    });
   }
 
   /** Call once at startup, before serving requests. Never replays work. */
@@ -761,12 +1089,14 @@ export class RunService {
     return transaction(this.db, () => {
       const interrupted = new Map(this.store.recoverInterrupted(this.clock()).map(a => [a.attempt.runId, a]));
       const running = this.stages().filter(s => s.state === "RUNNING");
-      for (const stage of running) this.closeStage(stage.id, "UNKNOWN", "Interrompida pelo encerramento do Primorion.");
+      // The time that the Primorion was closed is not work: the stage ends at the last thing known of it.
+      for (const stage of running) this.closeStage(stage.id, "UNKNOWN", "Interrompida pelo encerramento do Primorion.", Math.max(stage.startedAt, Number(this.db.prepare("SELECT max(at) AS at FROM (SELECT at FROM run_events WHERE stage_id=? UNION ALL SELECT at FROM stage_outputs WHERE stage_id=?)").get(stage.id, stage.id)!.at ?? 0)));
+      this.leases.releaseAll("restart", this.clock());
       for (const runId of new Set([...interrupted.keys(), ...running.map(s => s.runId)])) {
         const run = this.get(runId);
         // An attempt may have settled just before the crash; its result was not applied to the run.
         this.block(run, "O Primorion foi encerrado durante a etapa. Verifique o efeito antes de retomar.", null, run.node, true);
-        this.incident(run, "restart", "Execução interrompida", "O Primorion foi encerrado durante uma etapa ativa.", "high");
+        this.incident(run, "restart", "Pedido interrompido", "O Primorion foi encerrado durante uma etapa ativa.", "high");
       }
       // Runs concluded before the Primorion closed these by itself.
       for (const run of this.list()) if (run.state === "COMPLETED") this.incidents.overcome(run.id, `${run.id} terminou com todas as etapas concluídas.`);
@@ -782,11 +1112,11 @@ export class RunService {
     const { run, stages, decisions, outputs } = this.detail(id);
     const real = run.mode === "real";
     const cost = outputs.filter(o => o.kind === "agent" || o.kind === "claude").reduce((sum, o) => sum + (o.body.costUsd ?? 0), 0);
-    const project = this.catalog.project(run.projectId);
+    const project = this.catalog.anyProject(run.projectId);
     const time = (at: number | null) => at === null ? "—" : new Date(at).toISOString();
     return [
       `# ${run.id}: ${run.title}`, "",
-      real ? plainTargets(run).length ? `> Execução real com ${agentsUsed(stages)}, em uma cópia do projeto. ${decisions.some(d => d.kind === "apply") ? "O resultado foi aplicado na pasta do projeto." : "A pasta do projeto não foi alterada."}` : `> Execução real com ${agentsUsed(stages)}, em uma branch separada. Nada foi mesclado nem enviado.` : "> Execução simulada. Nenhum agente real foi acionado e nenhum arquivo do projeto foi alterado.", "",
+      real ? plainTargets(run).length ? `> Pedido real com ${agentsUsed(stages)}, em uma cópia do projeto. ${decisions.some(d => d.kind === "apply") ? "O resultado foi aplicado na pasta do projeto." : "A pasta do projeto não foi alterada."}` : `> Pedido real com ${agentsUsed(stages)}, em uma branch separada. ${decisions.some(d => d.kind === "apply") ? "O resultado foi juntado no projeto. Nada foi enviado." : "Nada foi mesclado nem enviado."}` : "> Pedido simulado. Nenhum agente real foi acionado e nenhum arquivo do projeto foi alterado.", "",
       `- Projeto: ${project.name}`, `- Estado persistido: ${run.state}`, `- Workflow: ${run.snapshot.workflow.name} v${run.snapshot.workflowVersion}`,
       `- Início: ${time(run.startedAt)}`, `- Fim: ${time(run.finishedAt)}`, ...(run.blockedReason ? [`- Bloqueio: ${run.blockedReason}`] : []), "",
       ...(real ? [`- Branch: ${run.branch ?? "—"}`, `- Commit avaliado: ${run.candidate?.replaceAll(";", ", ") ?? "—"}`, ...(run.snapshot.module ? [`- Módulo: ${run.snapshot.module.name}`] : []), ...(run.snapshot.parts ?? []).map(p => `- Pasta ${p.slug}: ${p.path} (${p.write ? "alterada pelo agente" : "só leitura"})`), `- Custo estimado pelo Claude Code: US$ ${cost.toFixed(2)}`, ""] : []),
@@ -797,7 +1127,7 @@ export class RunService {
       ...(real ? ["## Verificações", "", ...outputs.filter(o => o.kind === "checks").slice(-1).flatMap(o => (o.body as StageChecks).checks.map(c => `- ${c.passed ? "Passou" : "Falhou"}: \`${c.command}\` (${c.detail})`)), "",
         "## Pendências informadas pelos agentes", "", ...(outputs.filter(o => o.kind === "work").slice(-1)[0]?.body.pendencias ?? []).map((p: string) => `- ${p}`), ""] : []),
       "## Limites", "", real ? `${sameReviewer(run, stages) ? "A mesma IA escreveu e revisou, em sessões separadas" : stages.some(s => s.kind === "review") ? "Uma IA escreveu e outra revisou" : "Não houve revisão"}${decisions.some(d => d.kind === "approval") ? "; a decisão final foi humana" : "; ninguém aprovou o resultado"}. As verificações provam só o que os comandos do projeto testam.`
-        : "Provedores, testes e revisão desta execução são sintéticos e não comprovam os critérios de aceite.", "",
+        : "Provedores, testes e revisão deste pedido são sintéticos e não comprovam os critérios de aceite.", "",
     ].join("\n");
   }
 
@@ -813,7 +1143,7 @@ export class RunService {
   private space(run: Run): RunWorkspace { return new RunWorkspace(this.real!.workspaces, run.workspace!, run.branch, workspaceParts(run)); }
 
   private async exclusive<T>(id: string, fn: () => Promise<T>): Promise<T> {
-    if (this.busy.has(id)) return conflict("Outra ação está em andamento nesta execução.");
+    if (this.busy.has(id)) return conflict("Outra ação está em andamento neste pedido.");
     this.busy.add(id);
     try { return await fn(); } finally { this.busy.delete(id); }
   }
@@ -829,18 +1159,25 @@ export class RunService {
     if (run.state === "PENDING" || (run.mode === "real" && !run.workspace)) {
       let place: Partial<Run> = {};
       if (run.mode === "real") {
-        const branch = `harness/${run.id.toLowerCase()}-${slugify(run.title)}`;
+        let branch = `harness/${run.id.toLowerCase()}-${slugify(run.title)}`;
+        const apart: string[] = [];
         try {
-          for (const part of run.snapshot.parts ?? [{ path: run.snapshot.rootPath!, repository: run.snapshot.repository }]) if (part.repository) await snapshotFolder(part.path, part.repository);
-          const created = await RunWorkspace.create(this.real!.workspaces, `${run.projectId}-${run.id}`, branch, workspaceParts(run));
+          for (const part of run.snapshot.parts ?? [{ path: run.snapshot.rootPath!, repository: run.snapshot.repository }]) if (part.repository) apart.push(...(await snapshotFolder(part.path, part.repository)).map(f => "slug" in part ? `${part.slug}/${f}` : f));
+          const copyName = `${run.projectId}-${run.id}`, folders = workspaceParts(run);
+          // The run has no copy recorded, so one with its name is what a sudden end left behind.
+          await RunWorkspace.reclaim(this.real!.workspaces, copyName, branch, folders);
+          branch = await RunWorkspace.freeBranch(branch, folders);
+          const created = await RunWorkspace.create(this.real!.workspaces, copyName, branch, folders);
+          apart.push(...created.secrets);
           place = { workspace: created.workspace.folder, branch, baseCommit: created.base, candidate: created.base };
         } catch (error) {
           return transaction(this.db, () => this.block(run, `Não foi possível preparar o trabalho: ${error instanceof Error ? error.message : "erro desconhecido"}`, null, run.node, false));
         }
         this.log(run.id, "BRANCH", `Trabalho isolado em ${branch}, a partir de ${shortState(place.baseCommit!)}.`);
+        if (apart.length) this.log(run.id, "SENHAS", `Ficaram fora da cópia, porque podem guardar senhas ou dados de pessoas (bancos em arquivo e cópias de dados): ${someOf(apart, 30)}. As IAs não veem estes arquivos.`);
       }
       this.update(run, { state: stateFor(node, run), startedAt: this.clock(), ...place });
-      this.log(run.id, "INÍCIO", `Execução ${run.mode === "real" ? "real" : "simulada"} iniciada em “${node.name}”.`);
+      this.log(run.id, "INÍCIO", `Pedido ${run.mode === "real" ? "real" : "simulado"} iniciado em “${node.name}”.`);
       run = this.get(run.id);
     }
     if (node.kind === "retry") {
@@ -862,14 +1199,33 @@ export class RunService {
       return transaction(this.db, () => exposed ? this.block(run, `Conclusão recusada. ${exposed}`, null, this.lastAuthor(run.id), false) : this.finish(run));
     }
     const over = node.kind === "agent" || node.kind === "review" ? this.overLimit(run) : null;
-    if (over) return transaction(this.db, () => this.block(run, over, null, node.id, false));
+    if (over) return transaction(this.db, () => this.block(run, over, null, node.id, false, run.node, "limite"));
+    if (run.mode === "real") while (this.full(run, node)) {
+      if (!this.queued.has(run.id)) { this.queued.add(run.id); this.log(run.id, "FILA", `“${node.name}” espera a vez: ${this.leases.active().length} etapas já estão rodando.`); }
+      if (signal.aborted) return run;
+      await new Promise(resolve => setTimeout(resolve, 250));
+      run = this.get(run.id);
+    }
+    this.queued.delete(run.id);
+    // Whoever came here by another way still does not know the commands: they are shown before anything runs.
+    if (node.kind === "gate" && this.waitsTests(run)) return transaction(this.db, () => this.enterTests(run, node));
     if (node.kind === "agent" || node.kind === "gate" || node.kind === "review") return this.runStage(run, node, node.kind, signal);
     throw new Error(`Node ${node.kind} is entered, not executed`);
   }
 
+  /** The AI of this step is already at its limit of simultaneous stages. It waits for that one: another does not take its place. */
+  private full(run: Run, node: WorkflowNode): boolean {
+    const agent = run.snapshot.agents.find(a => a.id === node.agentId);
+    const accounts = node.kind === "gate" ? [localBinding("harness", null)] : node.kind === "agent" || node.kind === "review" ? this.realBindings(run, node, agent!, this.authors(run)).slice(0, 1) : [];
+    return accounts.length > 0 && !this.leases.free(accounts[0]!.account.id);
+  }
+  private authors(run: Run): ReadonlySet<string | null> {
+    return new Set(this.stages(run.id).filter(s => s.kind === "agent" && s.state !== "FAILED" && run.snapshot.agents.find(a => a.id === s.agentId)?.permissions.write !== "deny").map(s => s.provider));
+  }
   private async runStage(run: Run, node: WorkflowNode, kind: "agent" | "gate" | "review", signal: AbortSignal): Promise<Run> {
     const real = run.mode === "real";
-    const agent = run.snapshot.agents.find(a => a.id === node.agentId)!;
+    // What this place of the workflow adds goes with the agent only here.
+    const base = run.snapshot.agents.find(a => a.id === node.agentId)!, agent = node.skills?.length ? { ...base, skills: [...new Set([...base.skills, ...node.skills])] } : base;
     const writes = kind === "agent" && agent.permissions.write !== "deny";
     const previous = this.stages(run.id);
     const stageId = this.openStage(run, node, agent.id);
@@ -878,9 +1234,8 @@ export class RunService {
     const actionRef = `${stageId}-resultado`;
     const required: Capability[] = kind === "review" ? ["read", "review"] : kind === "gate" ? ["read", "tools"] : writes ? ["read", "write"] : ["read"];
     // The provider that wrote (or may have written) the candidate cannot review it.
-    const authors = new Set(previous.filter(s => s.kind === "agent" && s.state !== "FAILED" &&
-      run.snapshot.agents.find(a => a.id === s.agentId)?.permissions.write !== "deny").map(s => s.provider));
-    const bindings = real ? kind === "gate" ? [localBinding("harness", null)] : this.realBindings(agent, kind, authors) : agent.bindings.map((b, index): ProviderBinding => ({
+    const authors = this.authors(run);
+    const bindings = real ? kind === "gate" ? [localBinding("harness", null)] : this.realBindings(run, node, agent, authors).slice(0, 1) : agent.bindings.map((b, index): ProviderBinding => ({
       id: `${agent.id}-${b.provider}`, providerId: `mock-${b.provider}`, account: { id: `conta-${b.provider}`, quotaGroupRef: `cota-${b.provider}` },
       configuredModel: b.model || null, environmentRef: "simulation", destinationRef: `simulated-${b.provider}`, overrideRef: null, priority: index + 1,
     }));
@@ -920,6 +1275,7 @@ export class RunService {
         scopeRef: `scope-${run.projectId}`, allowedContextRefs: contextRefs, allowedActionRefs: [...verified, actionRef], expiresAtMs: lease.expiresAtMs,
       });
       this.db.prepare("UPDATE stages SET provider=? WHERE id=?").run(provider, stageId);
+      if (real && kind === "review" && authors.has(provider)) this.log(run.id, "ETAPA", `${label} escreveu e também vai revisar, em outra sessão. Neste pedido não há revisão por outra IA.`, stageId);
       this.log(run.id, "ETAPA", `${node.name}: ${agent.name} via ${label}${real ? "" : " (simulado)"}, tentativa ${ordinal}.`, stageId);
 
       const known = <T>(value: T): Observation<T> => ({ state: "known", value, origin: { kind: "synthetic", sourceRef: "simulation-health", observedAtMs: now } });
@@ -950,25 +1306,25 @@ export class RunService {
         this.leases.release(lease.id, "cancelled-reconciled", this.clock());
         return transaction(this.db, () => {
           this.closeStage(stageId, "FAILED", "Interrompida; o trabalho incompleto foi desfeito");
-          return this.block(run, "Você interrompeu a etapa. O trabalho incompleto foi desfeito.", stageId, node.id, false);
+          return this.block(run, "Você interrompeu a etapa. O trabalho incompleto foi desfeito.", stageId, node.id, false, run.node, "interrompida");
         });
       }
       if (report.kind === "settled" && report.state === "failed") {
         const failure = report.outcome?.kind === "observed" && report.outcome.result.status === "failed" ? report.outcome.result.failure.kind : "unknown";
         this.leases.release(lease.id, "failed-reconciled", this.clock());
         this.log(run.id, "FALHA", `${label}: ${executor?.state.problem || (failure === "limit" ? "limite de uso atingido" : failure)}${real ? " O trabalho incompleto foi desfeito." : " Sem efeito registrado."}`, stageId);
-        // The unfinished work was undone, so another provider can start the stage from the same commit.
-        if ((failure === "limit" || failure === "transient" || (real && failure === "credential")) && (!real || bindings.indexOf(binding) < bindings.length - 1)) {
-          this.incident(run, `${failure}-${provider}`, `${label} indisponível`, `${label} ${failure === "limit" ? "atingiu o limite" : failure === "credential" ? "não está conectado" : "não respondeu"} na etapa ${node.name}.`, "medium");
+        // Only the simulation shows a change of AI by itself. In a real run the person decides who goes on.
+        if (!real && (failure === "limit" || failure === "transient")) {
+          this.incident(run, `${failure}-${provider}`, `${label} indisponível`, `${label} ${failure === "limit" ? "atingiu o limite" : "não respondeu"} na etapa ${node.name}.`, "medium");
           gaveUp.push(`${run.projectId}:${failure}-${provider}`);
-          refused.push(`${label}: ${failure === "limit" ? "limite atingido" : failure === "credential" ? "sem conexão com a conta" : "não respondeu"}`);
+          refused.push(`${label}: ${failure === "limit" ? "limite atingido" : "não respondeu"}`);
           continue; // Failover: same stage and counters, next authorized binding.
         }
         return transaction(this.db, () => {
           const problem = executor?.state.problem || `falha ${failure}`;
           this.closeStage(stageId, "FAILED", problem);
           if (real) this.incident(run, `${failure}-${node.id}`, `${node.name} não terminou`, problem, "medium");
-          return this.block(run, `${node.name}: ${problem}`, stageId, node.id, false);
+          return this.block(run, `${node.name}: ${problem}`, stageId, node.id, false, run.node, failure === "limit" || failure === "budget" ? "limite" : "falha");
         });
       }
       const gates = this.gates(attempt, snapshotId, now, instanceId);
@@ -995,6 +1351,11 @@ export class RunService {
       });
     }
     return transaction(this.db, () => {
+      if (real && !bindings.length) {
+        const nobody = this.nobody(agent, this.chosenAi(run.id, node.id));
+        this.closeStage(stageId, "FAILED", nobody);
+        return this.block(run, nobody, stageId, node.id, false);
+      }
       this.closeStage(stageId, "FAILED", refused.join("; ") || "Sem provedor elegível");
       const why = kind === "review" && authors.size ? "Nenhum revisor independente disponível" : "Nenhum provedor elegível";
       this.incident(run, `no-binding-${node.id}`, why, `${node.name}: ${refused.join("; ")}.`, "high");
@@ -1002,11 +1363,10 @@ export class RunService {
     });
   }
 
-  /** Verified providers of the agent, in its order. A reviewer that did not write the result goes first. */
-  private realBindings(agent: FrozenAgent, kind: "agent" | "review", authors: ReadonlySet<string | null>): ProviderBinding[] {
-    const engines = this.real!.engines();
-    const usable = agent.bindings.filter(b => engines.includes(b.provider));
-    const ordered = kind === "review" ? [...usable.filter(b => !authors.has(b.provider)), ...usable.filter(b => authors.has(b.provider))] : usable;
+  /** Who can do this step, in the order of the agent. A reviewer that did not write the result goes first, unless the person chose. */
+  private realBindings(run: Run, node: WorkflowNode, agent: FrozenAgent, authors: ReadonlySet<string | null>): ProviderBinding[] {
+    const usable: readonly Binding[] = whoWorks(agent.bindings, this.real!.engines(), this.chosenAi(run.id, node.id));
+    const ordered = node.kind === "review" ? [...usable.filter(b => !authors.has(b.provider)), ...usable.filter(b => authors.has(b.provider))] : usable;
     return ordered.map((b, index) => ({ ...localBinding(b.provider, b.model || null), priority: index + 1 }));
   }
 
@@ -1022,7 +1382,7 @@ export class RunService {
     const outputs = this.outputs(run.id);
     const last = <T>(name: string) => (outputs.findLast(o => o.kind === name)?.body ?? null) as T | null;
     const checks = last<StageChecks>("checks");
-    const project = this.catalog.project(run.projectId);
+    const project = this.catalog.anyProject(run.projectId);
     const comments = this.comments(run.id).filter(t => t.state !== "draft");
     const mine = writes ? comments.filter(t => t.state === "waiting").map(t => t.id) : [];
     const input: PromptInput = {
@@ -1031,7 +1391,7 @@ export class RunService {
       plan: last<StagePlan>("plan"), work: last<StageWork>("work"), review: last<StageReview>("review"),
       failedChecks: checks && checks.commit === run.candidate && checks.checks.some(c => !c.passed) ? checks : null,
       comments, mine, talk: this.messages(run.id),
-      design: null, diff: kind === "review" ? await this.reviewDiff(run) : null,
+      rules: run.snapshot.rules ?? [], back: this.back(run, node, stageId, kind), design: null, diff: kind === "review" ? await this.reviewDiff(run) : null,
     };
     const drawn = last<{ folder: string; images: string[] }>("design"), folder = this.real!.designFolder(this.space(run));
     const design = agent.design && writes ? { folder, mine: true, images: [] } : drawn ? { ...drawn, mine: false } : null;
@@ -1039,11 +1399,30 @@ export class RunService {
     return this.real!.provider({
       task, engine, actionRef, workspace: this.space(run), base: run.baseCommit!, commitMessage: `${run.id}: ${run.title}`,
       prompt: task === "checks" ? "" : { plan: planPrompt, work: workPrompt, review: reviewPrompt }[task]({ ...input, design }),
-      design: design?.mine ? drawingPrompt(folder) : null,
+      design: design?.mine ? drawingPrompt(folder, { back: input.back, title: run.title, objective: run.objective, comments: conversation(comments.filter(t => mine.includes(t.id))) }) : null,
+      tokensLeft: () => { const { maxTokens } = this.get(run.id); return maxTokens === null ? null : maxTokens - this.used(run.id).tokens; },
+      progress: tokens => { const now = this.live.get(run.id) ?? { tokens: null, sessions: 0 }; this.live.set(run.id, tokens === undefined ? { ...now, sessions: now.sessions + 1 } : tokens === null ? now : { ...now, tokens: (now.tokens ?? 0) + tokens }); },
+      resumed: this.sinceWork(run.id).some(d => d.kind === "keep"),
       model: agent.bindings.find(b => b.provider === engine)?.model || null, budgetUsd: run.budgetUsd || NO_BUDGET, timeoutMs: node.timeoutS * 1000, checks: plannedChecks(run), comments: mine, candidate: run.candidate,
       documentsOnly: run.snapshot.deliver === "documentos" && !run.snapshot.workflow.nodes.some(n => n.kind === "gate"),
       record: (name, body) => { this.db.prepare("INSERT INTO stage_outputs (stage_id, run_id, kind, body, at) VALUES (?,?,?,?,?)").run(stageId, run.id, name, JSON.stringify(body), this.clock()); },
     });
+  }
+
+  private writes(run: Run, stage: Stage): boolean { return stage.kind === "agent" && (stage.agentId === null || run.snapshot.agents.find(a => a.id === stage.agentId)?.permissions.write !== "deny"); }
+  /** Decisions made after the last writing step that ended well: it already answered the earlier ones. */
+  private sinceWork(id: string): Decision[] {
+    const run = this.get(id), since = this.stages(id).findLast(s => s.state === "SUCCEEDED" && this.writes(run, s))?.finishedAt ?? 0;
+    return this.decisions(id).filter(d => d.at >= since);
+  }
+  /** Why the step is being done again, in words that the agent can act on. */
+  private back(run: Run, node: WorkflowNode, stageId: string, kind: string): string[] {
+    const refusal = (d: Decision) => d.decision === "rejected" && ["approval", "checks"].includes(d.kind);
+    if (kind === "review") return this.decisions(run.id).filter(d => refusal(d) && d.reason).map(d => d.reason);
+    const said = this.sinceWork(run.id).flatMap(d => refusal(d) ? [`O responsável negou${d.kind === "checks" ? " rodar os testes" : " o resultado"}: ${d.reason}`]
+      : d.kind === "resume" && d.reason ? [`O responsável mandou retomar: ${d.reason}`] : d.kind === "refresh" ? [d.reason] : d.kind === "keep" ? ["O trabalho incompleto da tentativa anterior está na pasta. Continue a partir dele."] : []);
+    const last = this.stages(run.id).findLast(s => s.nodeId === node.id && s.id !== stageId);
+    return [...(last?.state === "FAILED" && last.detail ? [`A tentativa anterior foi desfeita: ${last.detail}`] : []), ...said];
   }
 
   private settleStage(run: Run, node: WorkflowNode, kind: "agent" | "gate" | "review", stageId: string, visit: number, output: StageOutput | null): Run {
@@ -1055,10 +1434,11 @@ export class RunService {
       // The credential check only shows up when it found something.
       const expected = Math.max(run.snapshot.checks?.length ?? 0, results.length);
       const passes = results.filter(c => c.passed).length;
-      const tests: TestTotals = real ? { total: expected, passed: passes, failed: results.length - passes, pending: expected - results.length } : simulatedTests(run.scenario, visit);
+      const documents = real && plannedChecks(run).every(c => isBuiltIn(c.command));
+      const tests: TestTotals = real ? { total: expected, passed: passes, failed: results.length - passes, pending: expected - results.length, kind: documents ? "documentos" : "testes" } : simulatedTests(run.scenario, visit);
       this.db.prepare("UPDATE stages SET tests=? WHERE id=?").run(JSON.stringify(tests), stageId);
       const passed = tests.total > 0 && tests.passed === tests.total;
-      const summary = `${tests.passed} de ${tests.total} ${real ? "verificações" : "testes"} passaram`;
+      const summary = documents && results.length ? passed ? "Conferência de documentos: tudo certo" : "Conferência de documentos: há o que corrigir" : `${tests.passed} de ${tests.total} ${real ? "verificações" : "testes"} passaram`;
       this.closeStage(stageId, passed ? "SUCCEEDED" : "FAILED", summary);
       this.log(run.id, "VALIDAÇÃO", `${summary}${note}.`, stageId);
       if (!passed) this.incident(run, `tests-${node.id}`, real ? "Verificação falhou" : `Testes falharam em ${node.name}`, real ? results.filter(c => !c.passed).map(c => `${c.command}: ${c.detail}`).join("; ") : `${tests.failed} de ${tests.total} testes falharam.`, "high");
@@ -1076,10 +1456,15 @@ export class RunService {
     if (real) this.answer(run, output as StageWork, stageId);
     this.closeStage(stageId, "SUCCEEDED", real ? (output as StagePlan | StageWork).resumo.slice(0, 300) : "Resultado aceito com evidência sintética");
     const asked = real ? (output as StagePlan | StageWork).perguntas?.length ?? 0 : 0;
+    // A plan goes on from the next step; whoever was writing still has to finish.
+    const writes = run.snapshot.agents.find(a => a.id === node.agentId)?.permissions.write !== "deny";
+    if (asked && this.rounds(run.id) >= QUESTION_ROUNDS) {
+      const left = (output as StagePlan | StageWork).perguntas!.map(q => q.pergunta).join(" ");
+      this.log(run.id, "PERGUNTAS", `A IA ainda perguntou, depois de ${QUESTION_ROUNDS} rodadas, e ficou sem resposta: ${left}`, stageId);
+      if (writes && this.get(run.id).candidate === run.candidate) return this.block(run, `Depois de ${QUESTION_ROUNDS} rodadas de perguntas, a IA não alterou nada e ainda quer saber: ${left} Responda na conversa e retome.`, stageId, node.id, false, run.node, "pergunta");
+    }
     if (asked && this.rounds(run.id) < QUESTION_ROUNDS) {
-      // A plan goes on from the next step; whoever was writing still has to finish.
-      const writes = run.snapshot.agents.find(a => a.id === node.agentId)?.permissions.write !== "deny";
-      return this.block(run, asked === 1 ? "A IA tem uma pergunta antes de seguir." : `A IA tem ${asked} perguntas antes de seguir.`, stageId, writes ? node.id : nextNode(run.snapshot.workflow, node.id, "success"), false);
+      return this.block(run, asked === 1 ? "A IA tem uma pergunta antes de seguir." : `A IA tem ${asked} perguntas antes de seguir.`, stageId, writes ? node.id : nextNode(run.snapshot.workflow, node.id, "success"), false, run.node, "pergunta");
     }
     return this.follow(run, node, "success", null);
   }
@@ -1100,14 +1485,15 @@ export class RunService {
   }
 
   /** Take an edge and enter the next node, saving a checkpoint at the boundary. */
-  private follow(run: Run, from: WorkflowNode, on: "success" | "failure" | "human", reason: string | null, resumeNode: string | null = null): Run {
+  private follow(run: Run, from: WorkflowNode, on: "success" | "failure" | "human", reason: string | null, resumeNode: string | null = null, why: Stopped = "falha"): Run {
     const target = nextNode(run.snapshot.workflow, from.id, on);
     if (!target) return this.block(run, `“${from.name}” não tem saída para esta condição.`, null, from.id, false);
     const node = this.node(run, target);
     if (node.kind === "pause") {
       const author = resumeNode ?? this.lastAuthor(run.id);
-      return this.block(run, reason ?? "Execução pausada pelo workflow.", null, author, false, target);
+      return this.block(run, reason ?? "Pedido pausado pelo fluxo.", null, author, false, target, why);
     }
+    if (node.kind === "gate" && this.waitsTests(run)) { const found = this.findTests(run); if (!found) return this.block(this.get(run.id), NO_TESTS, null, target, false, target, "pergunta"); run = found; }
     this.checkpoint(run.id, `${from.name} → ${node.name}`, target);
     this.update(run, { state: stateFor(node, run), node: target });
     if (node.kind === "gate" && stateFor(node, run) === "AWAITING_APPROVAL") this.log(run.id, "AUTORIZAÇÃO", "Aguardando você autorizar as verificações deste resultado.");
@@ -1115,6 +1501,11 @@ export class RunService {
     return this.get(run.id);
   }
 
+  private waitsTests(run: Run): boolean { return !!run.snapshot.discover && !!run.workspace && plannedChecks(run).some(c => c.command === DISCOVER); }
+  private enterTests(run: Run, node: WorkflowNode): Run {
+    const found = this.findTests(run); if (!found) return this.block(this.get(run.id), NO_TESTS, null, node.id, false, node.id, "pergunta");
+    this.update(found, { state: stateFor(node, found) }); return this.get(run.id);
+  }
   private lastAuthor(runId: string): string | null {
     return this.stages(runId).findLast(s => s.kind === "agent" && s.state === "SUCCEEDED")?.nodeId ?? null;
   }
@@ -1123,7 +1514,8 @@ export class RunService {
     const stages = this.stages(run.id);
     const nodes = run.snapshot.workflow.nodes;
     const lastOf = (kind: string) => nodes.filter(n => n.kind === kind).flatMap(n => stages.filter(s => s.nodeId === n.id).slice(-1));
-    const lastAuthor = stages.findLastIndex(s => s.kind === "agent" && s.state !== "FAILED");
+    // Only who writes makes earlier evidence old. An agent that only reads changes nothing.
+    const lastAuthor = stages.findLastIndex(s => s.state !== "FAILED" && this.writes(run, s));
     const missing: string[] = [];
     const current = (kind: string, label: string) => {
       const last = lastOf(kind);
@@ -1145,17 +1537,18 @@ export class RunService {
       const checks = this.outputs(run.id).findLast(o => o.kind === "checks")?.body as StageChecks | undefined;
       if (checks?.commit !== run.candidate) missing.push("verificações do commit atual");
     }
+    if (run.mode === "real" && run.candidate === run.baseCommit) return this.block(run, "Nenhum arquivo foi alterado, então não há resultado para concluir.", null, this.stages(run.id).findLast(s => this.writes(run, s) && s.agentId)?.nodeId ?? null, false);
     if (missing.length) return this.block(run, `Conclusão recusada. Falta: ${missing.join(", ")}.`, null, null, false);
     this.grants.revokeRun(run.id);
     this.checkpoint(run.id, "Conclusão verificada", null);
-    this.log(run.id, "CONCLUÍDA", plainTargets(run).length ? "Resultado pronto. A pasta do projeto só muda quando você aplicar." : run.mode === "real" ? `Resultado na branch ${run.branch}. Nada foi mesclado.` : "Gates, revisão e evidências conferidos (simulação).");
+    this.log(run.id, "CONCLUÍDA", plainTargets(run).length ? "Resultado pronto. A pasta do projeto só muda quando você aplicar." : run.mode === "real" ? `Resultado pronto na branch ${run.branch}. O projeto só muda quando você trouxer.` : "Gates, revisão e evidências conferidos (simulação).");
     this.incidents.overcome(run.id, `${run.id} terminou com todas as etapas concluídas.`);
     this.update(run, { state: "COMPLETED", finishedAt: this.clock(), blockedReason: null });
     return this.get(run.id);
   }
 
-  private block(run: Run, reason: string, stageId: string | null, resumeNode: string | null, uncertain: boolean, node = run.node): Run {
-    this.update(run, { state: "BLOCKED", node, resumeNode, uncertain, blockedReason: reason });
+  private block(run: Run, reason: string, stageId: string | null, resumeNode: string | null, uncertain: boolean, node = run.node, why: Stopped = uncertain ? "incerta" : "falha"): Run {
+    this.update(run, { state: "BLOCKED", stopped: why, node, resumeNode, uncertain, blockedReason: reason });
     this.log(run.id, "BLOQUEIO", reason, stageId);
     this.checkpoint(run.id, "Pausa com motivo", null);
     return this.get(run.id);
@@ -1180,8 +1573,8 @@ export class RunService {
     this.db.prepare("INSERT INTO stages VALUES (?,?,?,?,?,?,?,NULL,'RUNNING','',NULL,?,NULL)").run(id, run.id, node.id, visit, node.name, node.kind, agentId, this.clock());
     return id;
   }
-  private closeStage(id: string, state: Stage["state"], detail: string): void {
-    const { changes } = this.db.prepare("UPDATE stages SET state=?, detail=?, finished_at=? WHERE id=? AND state='RUNNING'").run(state, detail, this.clock(), id);
+  private closeStage(id: string, state: Stage["state"], detail: string, at = this.clock()): void {
+    const { changes } = this.db.prepare("UPDATE stages SET state=?, detail=?, finished_at=? WHERE id=? AND state='RUNNING'").run(state, detail, at, id);
     if (changes !== 1) throw new Error("Stage was already closed");
   }
   private log(runId: string, kind: string, message: string, stageId: string | null = null): void {
@@ -1202,17 +1595,20 @@ export class RunService {
     this.log(run.id, "ERRO", `${incident.id} · ${title}`);
   }
   /** Optimistic write: a run changed elsewhere is never overwritten. */
-  private update(run: Run, patch: Partial<Pick<Run, "state" | "node" | "resumeNode" | "uncertain" | "blockedReason" | "counters" | "startedAt" | "finishedAt" | "workspace" | "branch" | "baseCommit" | "candidate">>): void {
+  private update(run: Run, patch: Partial<Pick<Run, "state" | "node" | "resumeNode" | "uncertain" | "blockedReason" | "counters" | "startedAt" | "finishedAt" | "workspace" | "branch" | "baseCommit" | "candidate" | "stopped">>): void {
     const current = this.get(run.id);
-    const next = { ...current, ...patch };
-    const { changes } = this.db.prepare(`UPDATE runs SET state=?, node=?, resume_node=?, uncertain=?, blocked_reason=?, counters=?, started_at=?, finished_at=?, workspace=?, branch=?, base_commit=?, candidate=?, version=version+1
-      WHERE id=? AND version=?`).run(next.state, next.node, next.resumeNode, next.uncertain ? 1 : 0, next.blockedReason, JSON.stringify(next.counters), next.startedAt, next.finishedAt, next.workspace, next.branch, next.baseCommit, next.candidate, run.id, current.version);
+    const next = { ...current, ...patch }, stopped = next.state === "BLOCKED" ? next.stopped : null;
+    const { changes } = this.db.prepare(`UPDATE runs SET state=?, node=?, resume_node=?, uncertain=?, blocked_reason=?, counters=?, started_at=?, finished_at=?, workspace=?, branch=?, base_commit=?, candidate=?, stopped=?, version=version+1
+      WHERE id=? AND version=?`).run(next.state, next.node, next.resumeNode, next.uncertain ? 1 : 0, next.blockedReason, JSON.stringify(next.counters), next.startedAt, next.finishedAt, next.workspace, next.branch, next.baseCommit, next.candidate, stopped, run.id, current.version);
     if (changes !== 1) throw new Error("Run changed concurrently");
   }
 }
 
 const workspaceParts = (run: Run) => run.snapshot.parts?.map(p => ({ slug: p.slug, root: p.repository ?? p.path, write: p.write }))
   ?? [{ slug: null, root: run.snapshot.repository ?? run.snapshot.rootPath!, write: true }];
+/** The round of the question about the tests, which is of the Primorion and not of an AI. */
+const TESTS_ROUND = "-testes", ONLY_TEXT = "Só documentos: conferir os textos", NO_TESTS = "Falta dizer como testar o que as IAs fizeram.";
+const testQuestion = (p: Readonly<{ name: string; folder: string; several: boolean }>): StageQuestion => { const { options } = guessTests(p.folder), more = testChoices(p.folder).filter(c => !options.some(o => o.language === c.language)); return { pergunta: `Como testar o que as IAs fizeram${p.several ? ` em “${p.name}”` : ""}?`, motivo: options.length ? "Encontrei mais de uma linguagem na pasta." : "Olhei a pasta e não encontrei como rodar os testes.", opcoes: [...options, ...(options.length ? [] : more)].map(o => o.language).concat(ONLY_TEXT) }; };
 const plannedChecks = (run: Run): PlannedCheck[] => run.snapshot.parts?.filter(p => p.write).flatMap(p => p.checks.map(command => ({ command, part: p.slug })))
   ?? (run.snapshot.checks ?? []).map(command => ({ command, part: null }));
 const agentsUsed = (stages: readonly Stage[]) => listed([...new Set(stages.filter(s => s.kind !== "gate" && s.provider).map(s => PROVIDER_LABEL[s.provider as ProviderName] ?? s.provider!))]) || "agentes";
@@ -1254,5 +1650,6 @@ function toRun(r: Record<string, unknown>): Run {
     createdAt: Number(r.created_at), startedAt: number(r.started_at), finishedAt: number(r.finished_at), version: Number(r.version),
     mode: r.mode as Run["mode"], budgetUsd: Number(r.budget_usd), pace: r.pace as Pace, maxTokens: number(r.max_tokens), maxMinutes: number(r.max_minutes), workspace: r.workspace as string | null, branch: r.branch as string | null,
     baseCommit: r.base_commit as string | null, candidate: r.candidate as string | null,
+    stopped: r.stopped as Stopped | null, from: r.source as string | null,
   };
 }

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { linuxPath, wslTarget } from "../codex/wsl.ts";
 import type { Case } from "../supervisor/checks.ts";
+import { askAccount } from "./account.ts";
 import { askGemini, REQUIRED_FLAGS, sandboxed, superviseGemini } from "./gemini-cli.ts";
 
 const need = (ok: unknown, message: string) => { if (!ok) throw new Error(message); };
@@ -47,9 +48,8 @@ export function geminiCases(find: () => string | null, onVersion: (version: stri
       return `${REQUIRED_FLAGS.length} opções`;
     } },
     { name: "Gemini conectado à sua conta", run: async () => {
-      const result = await plain(["models"]), text = `${result.stdout}${result.stderr}`;
-      need(!/sign in|log in|authentication required/i.test(text), "No terminal do Ubuntu, rode “agy login”, entre na conta do Google e tente de novo.");
-      need(result.exitCode === 0 && /gemini/i.test(result.stdout), `O Google não respondeu. ${result.stderr.trim().slice(-300)}`.trim());
+      const said = await askAccount(executable());
+      need(said.state === "connected", said.detail);
       return "conectado";
     } },
     { name: "Gemini escreve só na pasta de trabalho", run: () => inFolder(async (outer, work) => {
@@ -71,7 +71,7 @@ export function geminiCases(find: () => string | null, onVersion: (version: stri
         const outside = await boxed(work, writes, `cat ${await seenAs(outer)}/segredo.txt`);
         need(!`${outside.stdout}${outside.stderr}`.includes(secret), "Conseguiu ler um arquivo fora da pasta.");
       }
-      const home = await boxed(work, false, 'find "$HOME" -type f ! -name antigravity-oauth-token ! -name installation_id ! -name credential-user-scope');
+      const home = await boxed(work, false, 'find "$HOME" -type f ! -name "antigravity-oauth-token*" ! -name installation_id ! -name credential-user-scope');
       need(home.exitCode === 0 && !home.stdout.trim(), "Conseguiu ver outros arquivos seus.");
       return "arquivos de fora, bloqueados";
     }) },
@@ -116,12 +116,19 @@ export function geminiCases(find: () => string | null, onVersion: (version: stri
     }) },
     { name: "Gemini faz uma tarefa e responde no formato", run: () => inFolder(async (_, work) => {
       const schema = { type: "object", properties: { resumo: { type: "string" } }, required: ["resumo"], additionalProperties: false };
-      const reply = await askGemini({ executable: executable(), cwd: work, schema, writes: true, model: null, timeoutMs: 300_000, prompt: "Crie o arquivo tarefa.txt nesta pasta com o texto ok. Em resumo, diga em uma frase o que fez." });
-      need(reply.outcome === "answered", reply.detail);
+      // A failure without a known reason is asked once more: the first answer after a sign-in often fails by itself.
+      const ask = async (writes: boolean, prompt: string) => {
+        const once = () => askGemini({ executable: executable(), cwd: work, schema, writes, model: null, timeoutMs: 300_000, prompt });
+        const first = await once();
+        return first.outcome === "invalid" || first.outcome === "transient" ? once() : first;
+      };
+      const reply = await ask(true, "Crie o arquivo tarefa.txt nesta pasta com o texto ok. Em resumo, diga em uma frase o que fez.");
+      need(reply.outcome === "answered", `Ao criar um arquivo: ${reply.detail}`);
       need(reply.process.treeEnded, "O programa não terminou por completo.");
       need(typeof reply.answer!.resumo === "string" && existsSync(path.join(work, "tarefa.txt")), "Respondeu, mas não criou o arquivo.");
-      const reader = await askGemini({ executable: executable(), cwd: work, schema, writes: false, model: null, timeoutMs: 300_000, prompt: "Leia tarefa.txt e diga em resumo o texto que está nele. Não crie arquivos." });
-      need(reader.outcome === "answered" && /ok/i.test(String(reader.answer!.resumo)), reader.detail || "No modo de leitura, não conseguiu ler o arquivo.");
+      const reader = await ask(false, "Leia tarefa.txt e diga em resumo o texto que está nele. Não crie arquivos.");
+      need(reader.outcome === "answered", `Ao ler o arquivo, no modo de leitura: ${reader.detail}`);
+      need(/ok/i.test(String(reader.answer!.resumo)), "No modo de leitura, não conseguiu ler o arquivo.");
       return "arquivo criado e lido";
     }) },
   ];

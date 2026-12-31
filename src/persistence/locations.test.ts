@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
+import { Catalog } from "../catalog/registry.ts";
 import { openDatabase } from "./database.ts";
 import { bringFormerData, dataFolder } from "./locations.ts";
 
@@ -74,4 +75,22 @@ test("the place can be chosen, and is never the folder of the program", () => {
     process.env.AGENT_HARNESS_DATA = path.join(tmpdir(), "x");
     assert.equal(dataFolder(), path.join(tmpdir(), "x"));
   } finally { if (before === undefined) delete process.env.AGENT_HARNESS_DATA; else process.env.AGENT_HARNESS_DATA = before; }
+});
+
+test("a database with something made by the person is never replaced, and one that looks unused is kept aside", t => {
+  const { from, to, old, now } = folders(t);
+  openDatabase(old).close();
+  mkdirSync(to);
+  const seeded = () => { const db = openDatabase(now); const catalog = new Catalog(db, Date.now); catalog.seed(); return { db, catalog }; };
+  let { db, catalog } = seeded();
+  db.close();
+  assert.equal(bringFormerData(from, to), true, "only what the factory put there");
+  assert.ok(existsSync(`${now}.antes-da-copia`));
+  ({ db, catalog } = seeded());
+  catalog.save("skill", null, 0, { name: "minha", description: "", files: [{ path: "SKILL.md", content: "horas de trabalho" }] });
+  db.close();
+  assert.equal(bringFormerData(from, to), false);
+  ({ db, catalog } = seeded());
+  assert.ok(catalog.list("skill").some(s => s.id === "minha"));
+  db.close();
 });

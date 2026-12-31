@@ -6,7 +6,6 @@
  * committed to the Primorion database before the graph moves, so a resume
  * starts a new walk from the persisted node instead of a second checkpoint.
  */
-import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import type { Workflow } from "./definition.ts";
 
 // Run data must never leave the computer through LangChain tracing.
@@ -18,7 +17,6 @@ export interface WorkflowEngine {
   walk(workflow: Workflow, start: string, execute: (nodeId: string) => Promise<string | null>): Promise<void>;
 }
 
-const Cursor = Annotation.Root({ next: Annotation<string | null> });
 const MAX_STEPS = 200;
 
 export class LangGraphEngine implements WorkflowEngine {
@@ -30,7 +28,9 @@ export class LangGraphEngine implements WorkflowEngine {
     const reachable = new Set([start]);
     for (const id of reachable) for (const edge of workflow.edges) if (edge.from === id) reachable.add(edge.to);
     const nodes = workflow.nodes.filter(n => reachable.has(n.id));
-    const graph = new StateGraph(Cursor) as any;
+    // Loaded by the first run: it is 9 of every 10 files that opening the Primorion would read, and only a run uses it.
+    const { Annotation, END, START, StateGraph } = await import("@langchain/langgraph");
+    const graph = new StateGraph(Annotation.Root({ next: Annotation<string | null> })) as any;
     for (const node of nodes) graph.addNode(name(node.id), async () => ({ next: await execute(node.id) }));
     graph.addEdge(START, name(start));
     for (const node of nodes) {

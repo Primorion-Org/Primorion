@@ -1,0 +1,17 @@
+/* The search, in the middle of the window and under the bar, so that the window can still be moved and closed. */
+.busca-veil { position: fixed; inset: var(--bar, 0px) 0 0; z-index: 68; display: grid; place-items: start center; padding: min(42px, 5vh) 16px 16px; background: rgb(8 14 30 / .42); }
+.busca-box { width: min(620px, 100%); max-height: calc(100dvh - var(--bar, 0px) - 2 * min(42px, 5vh)); display: grid; grid-template-rows: 54px minmax(0, 1fr); overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); box-shadow: 0 30px 80px rgb(0 0 0 / .35); }
+.busca-field { display: flex; align-items: center; gap: 10px; padding: 0 18px; border-bottom: 1px solid var(--line); }
+.busca-field > .ico { color: var(--muted); }
+.busca-field input { flex: 1; height: 100%; padding: 0; border: 0; outline: 0; background: none; font-size: 16px; user-select: text; }
+.busca-field kbd { color: var(--muted); font: 500 11.5px Inter, "Segoe UI", sans-serif; }
+.busca-list { overflow-y: auto; padding: 8px; scrollbar-width: thin; }
+.busca-list p { padding: 6px 10px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.busca-list > div + div { margin-top: 4px; }
+.busca-list .busca-none { padding: 22px 10px; font-size: 14px; font-weight: 400; text-align: center; overflow-wrap: anywhere; }
+.busca-list [role="option"] { display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
+.busca-list [aria-selected="true"] { background: var(--select); }
+.busca-list b { min-width: 0; overflow: hidden; color: var(--title); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.busca-list small { flex: none; max-width: 50%; margin-left: auto; overflow: hidden; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.busca-list .mark { width: 24px; height: 24px; border-radius: 6px; font-size: 9px; }
+.busca-list > div > div > .ico { width: 24px; padding-inline: 3px; box-sizing: border-box; color: var(--muted); }

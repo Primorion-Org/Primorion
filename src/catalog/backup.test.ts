@@ -156,6 +156,34 @@ test("review by Codex 0.19.0, item 6: a renamed skill does not come back at the 
   assert.deepEqual([catalog.get("skill", id).body.name, catalog.get("agent", "engenharia").version], ["Movimento das telas", version]);
 });
 test("the version shown has its notes", () => {
-  const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  assert.equal(/^## (\S+)/m.exec(readFileSync(new URL("../../docs/CHANGELOG.md", import.meta.url), "utf8"))?.[1], version);
+  const { version, teste } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  assert.equal(/^## (\S+)/m.exec(readFileSync(new URL("../../docs/CHANGELOG.md", import.meta.url), "utf8"))?.[1], teste ? "Próxima" : version);
+});
+test("removing a project: refused while an execution is open, off every list, and a backup brings it back", t => {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "harness-remover-"))); t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const { db, catalog } = computer(), agent = catalog.list("agent").map(a => a.id), body = { name: "Um", rootPath: folder, workflowId: "implementacao", team: agent, allowAgents: true }, { id } = catalog.saveProject(null, body);
+  const file = copy(createBackup(catalog, "1.0.0", 5));
+  assert.throws(() => catalog.removeProject(id, true), /pedido aberto/);
+  assert.equal(catalog.projects().length, 1);
+  catalog.removeProject(id, false);
+  assert.deepEqual([catalog.projects().length, catalog.removedProjects().has(id)], [0, true]);
+  restoreBackup(db, catalog, file);
+  assert.deepEqual(catalog.projects().map(p => [p.id, p.allowAgents]), [[id, false]], "agents need permission again");
+  catalog.removeProject(id, false);
+  assert.notEqual(catalog.saveProject(null, body).id, id, "the folder is free for another project");
+});
+
+test("a password in the description of a module does not come in by a backup, nor leaves in one", t => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "harness-modulo-"))); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { db, catalog } = computer(), row = (description: string) => ({ ...createBackup(catalog, "x", 1), projects: [{ id: "p-0000000a", name: "Loja", description: "", rootPath: dir, workflowId: "implementacao", team: [], checks: [], mainKind: "completo", parts: [] }], modules: [{ projectId: "p-0000000a", name: "Pagar", description, targets: [{ kind: "completo", partId: "principal" }] }] });
+  const refused = restoreBackup(db, catalog, row("Banco em postgresql://dono:S3nhaForte99@casa.neon.tech/db"));
+  assert.match(refused.skipped.join(), /senha ou chave/); assert.equal(catalog.modules().length, 0);
+  assert.deepEqual(restoreBackup(db, catalog, row("Recebe pagamentos")).skipped, []); assert.equal(catalog.modules().length, 1);
+  db.prepare("UPDATE modules SET description=?").run("de antes, senha: S3nhaForte99");
+  assert.ok(!JSON.stringify(createBackup(catalog, "x", 1)).includes("S3nha"));
+});
+test("the name of the person comes back, and one that is not valid does not lose the rest", () => {
+  const a = computer(); a.catalog.saveSettings({ author: "Ana", theme: "dark" }); const file = copy(createBackup(a.catalog, "x", 1)) as any;
+  const b = computer(); assert.deepEqual(restoreBackup(b.db, b.catalog, file).skipped, []); assert.deepEqual([b.catalog.settings().author, b.catalog.settings().theme], ["Ana", "dark"]);
+  const c = computer(); restoreBackup(c.db, c.catalog, { ...file, settings: { ...file.settings, author: "x".repeat(200) } }); assert.equal(c.catalog.settings().theme, "dark");
 });

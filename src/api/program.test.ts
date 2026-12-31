@@ -19,6 +19,7 @@ const open = async (t: TestContext, dir: string, port: number) => {
   const until = async (estado: string) => { while (told.at(-1)?.estado !== estado) await once(lines, "line"); };
   return { child, told, until, said: told.find(m => m.estado !== "ajustes") ?? (await once(lines, "line"), told.find(m => m.estado !== "ajustes")!), ended: once(child, "exit") as Promise<[number | null]> };
 };
+const enter = async (at: string, code: string) => (await fetch(`${at}/api/enter`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) })).json();
 const folder = (t: TestContext) => { const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "harness-programa-"))); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; };
 
 test("as a program: says where it is, ends when asked, and when the window that opened it is gone", async t => {
@@ -56,7 +57,7 @@ test("as a program: the tray stops the agents and lets them work, and hears when
   await until("parado");
   child.stdin.write("parar\nreligar\n"); // Asked twice, it stops once.
   await until("trabalhando");
-  const page = await (await fetch(said.endereco!)).text(), token = /harness-token" content="([0-9a-f]+)/.exec(page)![1]!;
+  const page = await (await fetch(said.endereco!)).text(), { token } = await enter(said.endereco!, said.entradas!.split(" ")[0]!) as { token: string };
   assert.match(page, /data-theme="system"/);
   await fetch(`${said.endereco}/api/stop-all`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" });
   await until("parado");
@@ -76,4 +77,15 @@ test("as a program: when nobody listens any more, the server still ends well and
   first.child.stdin.end();
   assert.equal((await first.ended)[0], 0);
   assert.equal((await open(t, dir, 0)).said.estado, "aberto");
+});
+
+test("as a program: one entrance for each opening, and another takes the place of the one that was used", async t => {
+  const { child, told, until, said } = await open(t, folder(t), 0), [first, second] = said.entradas!.split(" ");
+  assert.equal(said.entradas!.split(" ").length, 6);
+  await until("trabalhando");
+  child.stdin.write(`entrada ${first}\n`); await until("entrada");
+  const fresh = told.at(-1)!.codigo!;
+  for (const code of [first!, second!, fresh]) assert.match((await enter(said.endereco!, code) as { token: string }).token, /^[0-9a-f]{64}$/);
+  assert.match((await enter(said.endereco!, first!) as { error: string }).error, /perto do relógio/, "it serves once");
+  child.stdin.end();
 });

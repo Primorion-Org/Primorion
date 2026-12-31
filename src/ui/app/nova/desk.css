@@ -1,0 +1,9 @@
+/* The texts of the screens are not selected by the mouse. What is worth copying is: the same list is in desk.ts. */
+body { -webkit-user-select: none; user-select: none; }
+input, textarea, :is(pre, code, .code, .markdown, .doc-body, .pre, .path, .command, .facts dd, .notice:is(.bad, .warn), [role=alert], .toast > span, [data-copy]) { -webkit-user-select: text; user-select: text; }
+:is(button, [role=button], summary, label, select, nav), :is(button, [role=button], summary, label, nav) :is(pre, code, .pre, .path, [data-copy]), .fb-canvas :is(pre, code, .pre) { -webkit-user-select: none; user-select: none; }
+:is(pre, .markdown, .doc-body, .path, .code):not(button *) { cursor: auto; }
+.desk-menu { position: fixed; inset: auto; margin: 0; min-width: 190px; max-width: 280px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); box-shadow: 0 10px 28px rgb(0 0 0 / .28); font-size: 13.5px; }
+.desk-menu button { display: block; width: 100%; padding: 8px 12px; border-radius: 6px; }
+.desk-menu button:is(:hover, :focus) { background: var(--select); } .desk-menu button:focus-visible { outline-offset: -2px; }
+.desk-menu p { padding: 8px 12px; line-height: 1.4; }

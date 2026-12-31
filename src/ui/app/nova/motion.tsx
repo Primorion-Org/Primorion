@@ -1,5 +1,5 @@
 /** What moves while the person waits. All of it stands still for whoever asked the computer for less motion. */
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 /** With `value` it fills; without it, it only says that the work goes on. A percentage is never invented. */
 export function Progress({ value, label, tone = "" }: { value?: number; label: string; tone?: "" | "ok" | "bad" }) {
@@ -9,7 +9,8 @@ export function Progress({ value, label, tone = "" }: { value?: number; label: s
 export const Spinner = () => <i className="spinner" aria-hidden="true" />;
 /** The shape of what is coming, so the page does not jump when it arrives. It only shows up if the wait is long enough to notice. */
 export function Skeleton({ rows = 3, kind = "lines", label = "Carregando" }: { rows?: number; kind?: "lines" | "items" | "tiles"; label?: string }) {
-  return <div className={`skeleton ${kind}`} role="status"><span className="sr">{label}…</span>{Array.from({ length: rows }, (_, i) => <i key={i} style={{ "--w": `${[92, 78, 86, 64][i % 4]}%` } as CSSProperties} />)}</div>;
+  const [late, setLate] = useState(false); useEffect(() => { const t = setTimeout(() => setLate(true), 5000); return () => clearTimeout(t); }, []);
+  return <div className={`skeleton ${kind}`} role="status">{late ? <p className="skeleton-late"><b>{label}…</b> O computador está demorando para responder. Nada se perdeu, e isto aparece sozinho.</p> : <span className="sr">{label}…</span>}{Array.from({ length: rows }, (_, i) => <i key={i} style={{ "--w": `${[92, 78, 86, 64][i % 4]}%` } as CSSProperties} />)}</div>;
 }
 export const Done = () => <svg className="done-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M7.500 12.500l3 3 6-6.500" /></svg>;
 /** One step of a list that is being done: finished, now, or still to come. */

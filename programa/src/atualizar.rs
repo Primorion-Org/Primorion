@@ -10,7 +10,7 @@ use std::{
 
 use tauri::{webview::WebviewWindowBuilder, AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow};
 
-use crate::{behind, dark, data_folder, encoded, ACTIONS, WINDOW};
+use crate::{behind, data_folder, encoded, ACTIONS, WINDOW};
 
 const FLAG: &str = "--atualizando";
 /// Copying the files takes less than a minute, also in a slow computer. After this, the person is told.
@@ -57,7 +57,7 @@ pub fn run() -> bool {
         .setup(move |app| {
             let app = app.handle().clone();
             let (inside, open) = (app.clone(), order.program.clone());
-            let window = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App(format!("index.html#{}&atualizando", if dark() { "escuro" } else { "claro" }).into()))
+            let window = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App(format!("index.html#{}&atualizando", crate::look().replace("+barra", "")).into()))
                 .title("Primorion")
                 .inner_size(520.0, 380.0)
                 .resizable(false)
@@ -115,7 +115,7 @@ fn install(app: &AppHandle, window: &WebviewWindow, order: &Order) {
     let began = Instant::now();
     let mut emptied = false;
     let failed = |reason: &str| {
-        let theme = if dark() { "escuro" } else { "claro" };
+        let theme = crate::look().replace("+barra", "");
         let _ = window.eval(format!("location.hash = \"{theme}&naoatualizou={}\"", encoded(reason)));
     };
     // `/S`: no window of the installer. It waits by itself for the files that are still in use.

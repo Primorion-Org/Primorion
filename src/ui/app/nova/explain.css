@@ -1,0 +1,9 @@
+/* The explanation at the top of each part of the Biblioteca, in the colour of the part. */
+.bib-box { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.7fr); gap: 26px; align-items: center; border-radius: 16px; padding: calc(20px * var(--air)) 20px calc(20px * var(--air)) 26px; background: linear-gradient(110deg, color-mix(in srgb, var(--k, var(--brand)) 17%, var(--card)), color-mix(in srgb, var(--brand) 9%, var(--card))); }
+.nova .bib-box h2 { font-size: 19px; } .bib-box p { margin-top: 7px; color: var(--ink); }
+.bib-box ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.bib-box li { display: flex; gap: 11px; background: var(--card); border-radius: 12px; padding: 13px 14px; }
+.bib-box li i { flex: none; font-style: normal; display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: var(--k-bg, var(--info-bg)); color: var(--k, var(--info)); font-weight: 700; font-size: 13px; }
+.bib-box li b { display: block; color: var(--title); } .bib-box li small { display: block; margin-top: 2px; line-height: 1.4; }
+@media (max-width: 1240px) { .bib-box { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+@media (max-width: 760px) { .bib-box ol { grid-template-columns: minmax(0, 1fr); } }

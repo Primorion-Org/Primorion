@@ -1,0 +1,27 @@
+/* Everything that is going on, in the corner of every screen: one above the other, above the page and under the open boxes. */
+.doing { position: fixed; right: 24px; bottom: 24px; z-index: 30; width: min(332px, calc(100vw - 32px)); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 10px; pointer-events: none; color: var(--ink); } .doing > * { pointer-events: auto; }
+.doing > ul { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 10px; } .doing > ul.all { max-height: calc(100dvh - 190px); overflow-y: auto; scrollbar-width: thin; padding-right: 4px; }
+.doing > ul > li { display: grid; gap: 7px; min-width: 0; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .16); } .doing > ul > li.is-asks { border-color: var(--warn); } .doing > ul > li.is-bad { border-color: var(--bad); }
+.doing-top { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 9px; align-items: start; } .doing-top > .spinner, .doing-top > .ico, .doing-top > .done-mark { width: 16px; height: 16px; margin-top: 2px; } .doing .is-asks .doing-top > .ico { color: var(--warn); } .doing .is-bad .doing-top > .ico { color: var(--bad); } .doing .is-new .doing-top > .ico { color: var(--info); }
+.doing-top b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--title); font-size: 13.5px; line-height: 1.35; overflow-wrap: anywhere; } .doing-top p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; } .doing-top time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.doing-top > button { display: grid; place-items: center; width: 26px; height: 26px; margin: -3px -5px 0 0; border: 0; border-radius: 7px; background: none; color: var(--muted); } .doing-top > button:hover { background: var(--soft); color: var(--ink); } .doing-top > button .ico { width: 15px; height: 15px; }
+.doing .progress { width: auto; height: 4px; margin-left: 27px; } .doing-do { display: flex; flex-wrap: wrap; gap: 8px; margin-left: 27px; } .doing-do > button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; font-size: 13px; border-radius: 7px; } .doing-do .ico { width: 14px; height: 14px; }
+.doing-more { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--title); font-size: 13px; font-weight: 600; box-shadow: 0 6px 18px rgb(0 0 0 / .16); } .doing-more > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .doing-more:hover { background: var(--soft); } .doing-more.asks { border-color: var(--warn); } .doing-more.asks > .ico { color: var(--warn); } .doing-more :is(.ico, .spinner, .done-mark) { width: 15px; height: 15px; flex: none; }
+/* Beside an open box there is little room, and nothing covers its buttons. */
+.doing.boxed { z-index: 66; } .doing.boxed.tight { width: auto; right: 14px; } .doing.boxed.tight .doing-more { padding: 10px; } .doing.boxed.tight .doing-more > span { display: none; } .doing.boxed.none { display: none; }
+/* Over the bar of the board, that has its own words in this corner. */
+body:has(main .fb) .doing:not(.boxed) { bottom: 74px; }
+/* The end of every screen has the same room for the small notice, with or without one: nothing in this corner changes the size of a screen. */
+main::after { content: ""; display: block; height: 34px; } main:has(.fb)::after { display: none; }
+/* The corner would cover the box of writing: it goes beside the title, or above the box. */
+.doing.viv-aside { bottom: auto; z-index: 31; }
+/* A problem looks like one: its own ground, a filled sign, and the cause in words. */
+.doing > ul > li.is-bad { background: color-mix(in srgb, var(--bad) 9%, var(--card)); box-shadow: inset 4px 0 0 var(--bad), 0 8px 24px rgb(0 0 0 / .16); } .doing .is-bad .doing-top > .ico { width: 20px; height: 20px; margin: 0 0 0 -1px; padding: 3px; border-radius: 50%; background: var(--bad); color: var(--card); } .doing .is-bad p { color: var(--ink); } .doing-top .viv-why { display: inline; font-size: 13px; color: var(--bad); }
+.doing-more.viv-broke { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 9%, var(--card)); } .doing-more.viv-broke > .ico { width: 20px; height: 20px; padding: 3px; border-radius: 50%; background: var(--bad); color: var(--card); } .doing-more.viv-broke:hover { background: var(--bad-bg); }
+/* In a small window what one decides is at the bottom, and the notice stays at the top. */
+@media (max-width: 760px) { .doing { right: 16px; bottom: auto; top: calc(var(--bar, 0px) + 60px); } } @media (max-width: 1240px) { .trial-bar { bottom: calc(24px + var(--doing, 0px)); } }
+@media (forced-colors: active) { .doing > ul > li, .doing-more { border-color: CanvasText; } }
+/* The invitation of the theme is the least important: it waits until the corner is free. */
+body:has(.doing) .season-pop { display: none; }
+/* The board uses the whole corner: the invitation waits for another screen. */
+body:has(main :is(.fb, .talk2-write)) .season-pop { display: none; }

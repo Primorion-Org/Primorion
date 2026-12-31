@@ -6,13 +6,14 @@
  * edits files but runs no command. The project's checks do run, with the
  * operator's own access, and only after an approval for that exact commit.
  */
+import { Accounts, understood } from "./accounts.ts";
 import { checkCredentials, CREDENTIAL_CHECK } from "./credential-check.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import path from "node:path";
 import { AI_IDS, AI_NAME, AIS, type ProviderName } from "../../catalog/ais.ts";
-import { askClaude, locateClaude, type ClaudeReply } from "../../execution/claude-code/claude-cli.ts";
+import { askClaude, locateClaude, type Bridge, type ClaudeReply } from "../../execution/claude-code/claude-cli.ts";
 import { DESIGN_FOLDER, drawScreens, figcraftReference, IMAGES, locateFigcraft, SOURCE, type Drawing } from "../../integrations/figcraft/figcraft.ts";
 import { askCodex, locateCodex } from "../../execution/codex/codex-cli.ts";
 import { wslTarget } from "../../execution/codex/wsl.ts";
@@ -99,8 +100,8 @@ export const programIdentity = (file: string): string => { try { return realpath
 function verifiedInWsl(evidence: string): string | null {
   try { const { program } = JSON.parse(readFileSync(evidence, "utf8")); return typeof program === "string" && wslTarget(program) ? program : null; } catch { return null; }
 }
-/** Drawings of one stage, counting the first, and how many times the AI looks at them to improve. */
-const DESIGN_ROUNDS = 5, DESIGN_LOOKS = 2;
+/** Drawings of one stage, counting the first, and how many times the AI looks at them to improve. Each one is a new session, so they are few. */
+const DESIGN_ROUNDS = 3, DESIGN_LOOKS = 1;
 const NOTHING_RAN = { process: { elapsedMs: 0, treeEnded: true } } as const;
 const problemOf = (error: unknown): string => error instanceof GitError ? error.message : `O resultado não pôde ser conferido: ${redactSecrets(error instanceof Error ? error.message : "erro desconhecido").slice(0, 300)}`;
 /** Redact every string of an answer before it is stored. */
@@ -121,7 +122,13 @@ export type StageContext = Readonly<{
   /** The version the operator authorized; checks run on nothing else. */
   candidate: string | null;
   /** This stage draws screens. Holds the prompt for what FigCraft answered. */
-  design: ((drawing: Drawing, look: boolean) => string) | null;
+  design: ((drawing: Drawing, look: boolean, answer: unknown) => string) | null;
+  /** Tokens that the limit of the run still allows. Asked again between the sessions of one stage. */
+  tokensLeft: () => number | null;
+  /** A session began, or ended with this many tokens (null when the AI did not say). */
+  progress: (tokens?: number | null) => void;
+  /** The work kept from an undone stage is already in the folder, so finishing without another change is a result. */
+  resumed: boolean;
   /** Documents were asked for and the workflow has no tests step to confirm it. */
   documentsOnly: boolean;
   record: (kind: string, body: unknown) => void;
@@ -141,6 +148,8 @@ function verified(evidence: string): string | null {
 }
 export class RealExecutor {
   readonly workspaces: Workspaces;
+  /** Which AIs are without an account since the last use. It changes no choice and holds nothing back. */
+  readonly accounts = new Accounts();
   private readonly evidencePath: string;
   private readonly claude: () => string | null;
   private readonly codex: () => string | null;
@@ -233,12 +242,19 @@ export class RealExecutor {
     return { ready: true, reason: "", checkedAt: evidence.checkedAt, claudeVersion: evidence.claudeVersion };
   }
 
+  /** The one door to an AI, for conversations, runs and helps: here is where an account that left is noticed. */
+  private async asked(engine: Engine, question: Parameters<typeof askEngine>[1]): Promise<ClaudeReply> {
+    const at = this.accounts.now(), reply = understood(engine, await askEngine(engine, question));
+    this.accounts.saw(engine, reply, at);
+    return reply;
+  }
   /** Read-only question outside a run. Not recorded; nothing it could change is kept. */
-  async ask(engine: Engine, options: Readonly<{ cwd: string; prompt: string; schema: Readonly<Record<string, unknown>>; budgetUsd: number; timeoutMs: number; signal: AbortSignal }>): Promise<ClaudeReply> {
+  async ask(engine: Engine, options: Readonly<{ cwd: string; prompt: string; schema: Readonly<Record<string, unknown>>; budgetUsd: number; timeoutMs: number; signal: AbortSignal; /** A conversation asks the AI to think little. The stages of a request never pass this. */ effort?: "low"; /** No tool at all: there is nothing to look at. */ tools?: false; /** The Primorion's own MCP for this call, see `Bridge`. Only Claude Code proves "these tools and no other". */ bridge?: Bridge }>): Promise<ClaudeReply> {
+    if (options.bridge && engine !== "claude-code") throw new Error(`${AI_NAME[engine]} não pode usar esta ponte: só o Claude Code garante que nenhuma outra ferramenta fica disponível.`);
     const executable = this.programOf(engine);
     if (!executable) throw new Error(`${AI_NAME[engine]} não foi encontrado neste computador.`);
     const question = { ...options, executable, writes: false, model: null };
-    const reply = await askEngine(engine, question);
+    const reply = await this.asked(engine, question);
     return { ...reply, answer: clean(reply.answer) as ClaudeReply["answer"] };
   }
 
@@ -271,7 +287,7 @@ export class RealExecutor {
     };
     // A copy that is not where it should be is refused before any quota is used.
     try { await workspace.head(); } catch (error) { state.problem = problemOf(error); return this.result(request, NOTHING_RAN, context, "failed", "quality"); }
-    const ask = (more: Partial<typeof question>, budgetUsd: number) => askEngine(context.engine, { ...question, ...more, budgetUsd });
+    const ask = async (more: Partial<typeof question>, budgetUsd: number) => { context.progress(); const answer = await this.asked(context.engine, { ...question, ...more, budgetUsd }); context.progress(answer.tokens); return answer; };
     let reply = await ask(context.design ? { prompt: `${context.prompt}\n\n${await this.designReference(workspace.folder, signal)}` } : {}, context.budgetUsd);
     let drawing: Drawing | null = null;
     if (context.design && reply.outcome === "answered" && reply.process.treeEnded) [reply, drawing] = await this.draw(context, context.design, reply, ask, signal);
@@ -285,6 +301,11 @@ export class RealExecutor {
     const undo = async (status: "failed" | "cancelled", kind: FailureKind, problem: string) => {
       state.output = null;
       state.problem = problem;
+      // What was paid for is kept apart, so that the person can go on from it.
+      if (context.task === "work" && context.candidate) {
+        const kept = await workspace.keep(context.candidate, request.attempt.id).catch(() => null);
+        if (kept) context.record("undone", { ...kept, base: context.candidate, reason: problem });
+      }
       try { await (before ? workspace.rewind(before) : workspace.restore()); }
       catch (error) { return unproved(error); }
       return finish(status, kind);
@@ -307,7 +328,7 @@ export class RealExecutor {
         const problems: string[] = [];
         try { for (const part of workspace.parts.filter(p => p.write)) { const { changed: files, all } = await workspace.changes(part, context.base); problems.push(...checkDocuments(files, all)); } }
         catch (error) { return undo("failed", "quality", problemOf(error)); }
-        if (problems.length) { return undo("failed", "quality", `Esta execução só entrega documentos. ${problems.slice(0, 5).join(" ")}`); }
+        if (problems.length) { return undo("failed", "quality", `Este pedido só entrega documentos. ${problems.slice(0, 5).join(" ")}`); }
       }
       if (discarded.length) {
         const done = answer as StageWork;
@@ -315,7 +336,7 @@ export class RealExecutor {
       }
       // Keeping everything as it is can be the right answer to a comment, as long as every one was answered.
       const kept = context.comments.length > 0 && context.comments.every(id => (answer as StageWork).respostas?.some(r => r.comentario === id && r.decisao === "mantido"));
-      if (!changed && !kept && !(answer as StageWork).perguntas?.length) return undo("failed", "quality", "O agente terminou sem alterar nenhum arquivo.");
+      if (!changed && !kept && !context.resumed && !(answer as StageWork).perguntas?.length) return undo("failed", "quality", "O agente terminou sem alterar nenhum arquivo.");
     } else {
       try { await workspace.restore(); } catch (error) { return unproved(error); } // Readers cannot write; this keeps the candidate exact anyway.
     }
@@ -345,8 +366,10 @@ export class RealExecutor {
       // Only Claude Code is known to open a picture here. The others stop at the first drawing that works.
       const look = drawing.state === "drawn";
       const left = until - performance.now(), budget = context.budgetUsd - (reply.costUsd ?? 0);
+      const allowed = context.tokensLeft();
+      if (allowed !== null && allowed - (reply.tokens ?? 0) <= 0) { if (!look) drawing = { state: "refused", detail: `O limite de tokens do pedido acabou antes de corrigir o desenho. ${drawing.state === "refused" ? drawing.detail : ""}`.trim() }; break; }
       if ((look && (context.engine !== "claude-code" || looks++ >= DESIGN_LOOKS)) || left < 60_000 || budget < 0.1) break;
-      const next = await ask({ prompt: `${context.prompt}\n\n${await this.designReference(context.workspace.folder, signal)}\n\n${prompt(drawing, look)}`, timeoutMs: left }, budget);
+      const next = await ask({ prompt: `${prompt(drawing, look, reply.answer)}${look ? "" : `\n\n${await this.designReference(context.workspace.folder, signal)}`}`, timeoutMs: left }, budget);
       const both = { tokens: sum(reply.tokens, next.tokens), costUsd: sum(reply.costUsd, next.costUsd), denials: reply.denials + next.denials, process: { ...next.process, elapsedMs: reply.process.elapsedMs + next.process.elapsedMs } };
       // A good drawing is not lost because the money or the quota ended while it was being polished.
       if (look && ["limit", "budget", "transient", "invalid"].includes(next.outcome) && next.process.treeEnded && source() === drawn) { reply = { ...reply, ...both }; break; }

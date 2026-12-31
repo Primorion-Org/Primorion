@@ -10,6 +10,7 @@ test("on Windows the folder is one argument of a real program, never a command l
   assert.equal(launchFor("editor", folder, windows()), null);
   assert.deepEqual(launchFor("editor", folder, windows("C:\\L\\Programs\\Microsoft VS Code\\Code.exe"), "C:\\d\\a.code-workspace")!.args, ["C:\\d\\a.code-workspace"]);
   assert.deepEqual(launchFor("terminal", folder, windows("C:\\bin\\wt.exe")), { file: "C:\\bin\\wt.exe", args: ["-d", folder] });
+  assert.equal(launchFor("terminal", folder, windows("C:\\L\\Microsoft\\WindowsApps\\wt.exe"))!.file, "C:\\L\\Microsoft\\WindowsApps\\wt.exe", "the one of the Store, outside the PATH");
   const plain = launchFor("terminal", folder, windows())!;
   assert.ok(plain.file.endsWith("conhost.exe") && !plain.args.some(a => a.includes("calc")));
   assert.deepEqual(launchFor("folder", folder, windows()), { file: "C:\\Windows\\explorer.exe", args: [folder] });

@@ -2,6 +2,7 @@
 import type { ReactElement } from "react";
 import type { Slot } from "../../../catalog/wear.ts";
 import { Hat, Lights, Man, SideScene, Snow, Snowmen, type Drawn } from "./season.tsx";
+import { mini } from "./bonequinhos.tsx";
 import { Friend, GoldLights, Party, PartyHat, Sparks, Town } from "./newyear.tsx";
 
 type Draw = (props: Drawn) => ReactElement;
@@ -9,6 +10,6 @@ type Look = Readonly<Record<Slot, readonly [piece: string, Draw]> & { /** Who gi
 /** The edge of the card is only colour: it is drawn by the style. */
 const Edge: Draw = () => <></>;
 export const LOOKS: Readonly<Record<string, Look>> = {
-  natal: { air: ["neve", Snow], logo: ["gorro", Hat], garland: ["luzes", Lights], side: ["paisagem", SideScene], card: ["cartao", Edge], crowd: ["bonecos", Snowmen], guest: () => <Man kind="cartola" /> },
-  "ano-novo": { air: ["faiscas", Sparks], logo: ["chapeu", PartyHat], garland: ["douradas", GoldLights], side: ["cidade", Town], card: ["serpentina", Edge], crowd: ["turma", Party], guest: () => <Friend kind="estrela" /> },
+  natal: { air: ["neve", Snow], logo: ["gorro", Hat], garland: ["luzes", Lights], side: ["paisagem", SideScene], mini: ["paisagem", mini.boneco!], card: ["cartao", Edge], crowd: ["bonecos", Snowmen], guest: () => <Man kind="cartola" /> },
+  "ano-novo": { air: ["faiscas", Sparks], logo: ["chapeu", PartyHat], garland: ["douradas", GoldLights], side: ["cidade", Town], mini: ["cidade", mini.estrela!], card: ["serpentina", Edge], crowd: ["turma", Party], guest: () => <Friend kind="estrela" /> },
 };

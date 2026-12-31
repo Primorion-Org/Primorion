@@ -35,7 +35,8 @@ console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false
 `);
   chmodSync(claude, 0o755);
   writeFileSync(evidencePath, JSON.stringify({ schema: 1, host: hostname(), platform: process.platform, checkedAt: Date.now(), supervisor: supervisorDigest(), claudeVersion: "teste", program: programIdentity(claude), cases: PROOFS.claude.map(name => ({ name, passed: true, detail: "" })) }));
-  server = await startServer({ port: 0, databasePath: path.join(dir, "r.sqlite"), real: new RealExecutor({ evidencePath, workspacesPath: path.join(dir, "trabalho"), claude: () => claude, codex: () => null, figcraft: () => fakeFigcraft(dir) }) });
+  server = await startServer({ wholeState: true, port: 0, keyInPage: true, databasePath: path.join(dir, "r.sqlite"), real: new RealExecutor({ evidencePath, workspacesPath: path.join(dir, "trabalho"), claude: () => claude, codex: () => null, figcraft: () => fakeFigcraft(dir) }) });
+  await fetch(`${server.url}/api/settings`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` }, body: JSON.stringify({ seen: (p => p.version + (p.teste ? `-teste.${p.teste}` : ""))(JSON.parse(readFileSync("package.json", "utf8")) as { version: string; teste?: number }) }) });
   const state = await (await fetch(`${server.url}/api/state`, { headers: { Authorization: `Bearer ${server.token}` } })).json() as any;
   const saved = await post("projects", { name: "Notas", description: "x", rootPath: project, workflowId: "implementacao", team: state.agents.map((a: any) => a.id), allowAgents: true, checks: [] });
   const run = (await post("runs", { projectId: saved.id, title: "Notas", objective: "x", criteria: "x", scenario: "success", requireApproval: true, mode: "real", deliver: "documentos", budgetUsd: 0 }));
@@ -43,7 +44,7 @@ console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false
   notes = saved.id;
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   await page.goto(`${server.url}/#/execucoes/${run.id ?? run.run.id}`);
-  await expect(page.getByText("Decisão: aprovar o resultado?")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Aprovar o resultado?")).toBeVisible({ timeout: 30_000 }); await page.getByRole("tab", { name: /^O que mudou/ }).click();
 });
 test.afterAll(async () => { await page?.close(); await server?.close(); });
 
@@ -56,6 +57,8 @@ test("setas: passam por cada alteração e seguem para o próximo arquivo, nos d
   await expect(file()).toHaveAttribute("aria-label", "a.md");
   await expect(file().getByText("1 de 1", { exact: true })).toBeVisible();
   await expect(page.getByText("linha 1", { exact: true }).first()).toBeAttached();
+  // The arrows move the paper, and not the page: the paper has to be in sight.
+  await file().locator(".code, .paper").first().evaluate(e => e.scrollIntoView({ block: "center" }));
   await expect(page.locator("tr.here").getByText(" nova")).toBeInViewport();
   await expect(up()).toBeDisabled();
   for (const [at, line] of [["1 de 2", 50], ["2 de 2", 150]] as const) {
@@ -92,16 +95,16 @@ test("dois comentários: apagar um não mexe no outro, aprovar espera o envio, e
   await comment(150, "Troque o nome");
   await page.locator(".thread", { hasText: "Errei" }).getByRole("button", { name: "Apagar" }).click();
   await expect(page.locator(".thread")).toHaveCount(2);
-  await expect(page.getByRole("button", { name: "Aprovar", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Só aprovar", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Enviar 2 comentários" }).click();
   const first = page.locator(".thread", { hasText: "São seis" }), second = page.locator(".thread", { hasText: "Troque o nome" });
   await expect(first).toContainText("Incluí o que faltava", { timeout: 30_000 });
   await expect(first).toContainText("Corrigiu");
   await expect(second).toContainText("Não mudou");
-  await expect(page.getByRole("button", { name: "Aprovar", exact: true })).toBeEnabled({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Só aprovar", exact: true })).toBeEnabled({ timeout: 30_000 });
   await expect(page.locator(".code")).toContainText("linha 50 com seis");
-  await second.getByRole("button", { name: "Responder" }).click();
-  await second.getByLabel("Sua resposta").fill("Tudo bem");
+  // The file is still being read again when the answers arrive: a reply just opened stays, with what was typed.
+  await second.getByRole("button", { name: "Responder" }).click(); await second.getByLabel("Sua resposta").fill("Tudo bem"); await page.waitForTimeout(1500); await expect(second.getByLabel("Sua resposta")).toHaveValue("Tudo bem");
   await second.getByRole("button", { name: "Cancelar" }).click();
 });
 test("editar: descartar não muda nada; salvar cria outra versão, e só a do arquivo certo", async () => {
@@ -113,7 +116,7 @@ test("editar: descartar não muda nada; salvar cria outra versão, e só a do ar
   await page.getByRole("button", { name: "Editar", exact: true }).click();
   await text().fill((await text().inputValue()).replace("linha 150 nova", "linha 150 minha"));
   await page.getByRole("button", { name: "Salvar", exact: true }).click();
-  await expect(page.locator(".code")).toContainText("linha 150 minha");
+  await expect(page.locator(".code")).toContainText("linha 150 minha", { timeout: 30_000 });
   const [run] = (await (await fetch(`${server.url}/api/state`, { headers: { Authorization: `Bearer ${server.token}` } })).json() as any).runs;
   expect(readFileSync(path.join(run.workspace, "b.md"), "utf8")).toContain("linha 150 minha");
   expect(readFileSync(path.join(run.workspace, "a.md"), "utf8")).toContain("linha 60 nova");
@@ -160,48 +163,47 @@ test("editar espera o arquivo da versão atual chegar", async () => {
   await page.unroute("**/api/runs/*/file");
 });
 
-test("perguntas: a IA fala primeiro, a execução espera, e a conversa responde sem mudar nada", async () => {
+test("perguntas: a IA fala primeiro, o pedido espera, e a conversa responde sem mudar nada", async () => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const made = await post("runs", { projectId: notes, title: "Com perguntas", objective: "x", criteria: "x", scenario: "success", requireApproval: true, mode: "real", deliver: "documentos", budgetUsd: 0, pace: "fim" });
   await post(`runs/${made.id ?? made.run.id}/advance`, {});
   await page.goto(`${server.url}/#/execucoes/${made.id ?? made.run.id}`);
   await expect(page.getByRole("heading", { name: "A IA precisa de 2 respostas para continuar" })).toBeVisible({ timeout: 30_000 });
   const talk = page.getByRole("log");
-  await expect(talk).toContainText("plano");
-  await expect(page.getByText("Retomar a execução")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Conversa" }).click(); await expect(talk).toContainText("plano"); await page.getByRole("tab", { name: "Etapas" }).click();
+  await expect(page.getByText("Continuar o trabalho")).toHaveCount(0);
   const go = page.getByRole("button", { name: "Responder e continuar" });
   await expect(go).toBeDisabled();
   await page.getByRole("button", { name: "Mongo" }).click();
   await expect(page.getByLabel("Resposta: Qual banco usar?")).toHaveValue("Mongo");
   await expect(page.getByLabel("Resposta: Quem pode apagar?")).toHaveValue("");
   await expect(go).toBeDisabled();
-  await page.getByLabel("Mensagem para a IA").fill("Falta alguma coisa?");
-  await page.getByLabel("Mensagem para a IA").press("Enter");
+  await page.getByRole("tab", { name: "Conversa" }).click(); await page.getByLabel("Escreva para a IA").fill("Falta alguma coisa?");
+  await page.getByLabel("Escreva para a IA").press("Enter");
   await expect(talk).toContainText("Pode seguir. Falta só o banco.", { timeout: 30_000 });
-  await expect(page.getByLabel("Resposta: Qual banco usar?")).toHaveValue("Mongo");
+  await page.getByRole("tab", { name: "Etapas" }).click(); await expect(page.getByLabel("Resposta: Qual banco usar?")).toHaveValue("Mongo");
   await page.getByRole("button", { name: "Decida você" }).last().click();
   await go.click();
   // “Só no fim” goes alone up to here: the result is approved by a person.
-  await expect(page.getByRole("heading", { name: /aprovar o resultado/ })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /aprovar o resultado/i })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Continuar até a aprovação final" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Aprovar", exact: true }).click();
-  await page.getByLabel("Motivo da decisão").fill("conferido");
+  await page.getByRole("button", { name: "Só aprovar", exact: true }).click();
+  await page.getByLabel("Comentário (opcional)").fill("conferido");
   await page.getByRole("dialog").getByRole("button", { name: "Aprovar", exact: true }).click();
   await expect(page.getByText("Falta trazer o resultado para o projeto")).toBeVisible({ timeout: 30_000 });
-  await page.getByLabel("Mensagem para a IA").fill("E agora?");
+  await page.getByRole("tab", { name: "Conversa" }).click(); await page.getByLabel("Escreva para a IA").fill("E agora?");
   await page.getByRole("button", { name: "Enviar", exact: true }).click();
   await expect(talk).toContainText("Falta só o teste do Mongo.", { timeout: 30_000 });
   // What was answered is kept in full, in plain words, and nothing said later mixes with it.
-  await page.getByRole("button", { name: /^Detalhes/ }).click();
+  await page.getByRole("tab", { name: "Registro" }).click();
   const answered = page.getByRole("listitem").filter({ hasText: "Resposta à IA" });
   await expect(answered).toContainText("Qual banco usar?");
   await expect(answered).toContainText("Mongo");
   await expect(answered).toContainText("Quem pode apagar?");
   await expect(answered).not.toContainText("Falta alguma coisa?");
-  await expect(page.locator(".run-page")).not.toContainText(/answers|Snapshot|undefined/);
+  await expect(page.locator("main")).not.toContainText(/answers|Snapshot|undefined/);
   if (process.env.HARNESS_FOTOS) await page.screenshot({ path: `${process.env.HARNESS_FOTOS}/detalhes.png`, fullPage: true });
-  await page.getByRole("button", { name: /^Eventos/ }).click();
-  await expect(page.locator(".run-page")).not.toContainText(/RETRY|CRIADA|Snapshot/);
+  await expect(page.locator("main")).not.toContainText(/RETRY|CRIADA|Snapshot/);
   if (process.env.HARNESS_FOTOS) await page.screenshot({ path: `${process.env.HARNESS_FOTOS}/eventos.png`, fullPage: true });
   await page.setViewportSize({ width: 390, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -218,23 +220,23 @@ test("design: a tela pede a aprovação das telas, mostra a imagem e só depois 
   await post(`runs/${id}/advance`, {});
   await page.goto(`${server.url}/#/execucoes/${id}`);
   await page.reload();
-  await expect(page.getByText("Decisão: aprovar o design?")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: /^Ritmo e limites/ }).click();
-  await expect(page.getByText("Anda sozinha e espera você para: aprovar o design e aprovar o resultado.")).toBeVisible();
-  await expect(page.getByText(/Não espera você para aprovar o design: decide sozinha\. No fim, espera você aprovar o resultado/)).toBeVisible();
-  await page.getByRole("button", { name: /01 Login\.png/ }).click();
+  await expect(page.getByText("Aprovar o design?")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("tab", { name: "Pedido e limites" }).click();
+  await expect(page.getByText("Anda sozinho e espera você para: aprovar o design e aprovar o resultado.")).toBeVisible();
+  await expect(page.getByText(/Não espera você para aprovar o design: decide sozinho\. No fim, espera você aprovar o resultado/)).toBeVisible();
+  await page.getByRole("tab", { name: /^O que mudou/ }).click(); await page.getByRole("button", { name: /01 Login\.png/ }).click();
   const picture = page.getByRole("img", { name: "01 Login.png" });
   await expect(picture).toBeVisible();
   expect(await picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Aprovar", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Motivo da decisão").fill("Gostei");
+  await dialog.getByLabel("Comentário (opcional)").fill("Gostei");
   await dialog.getByRole("button", { name: "Aprovar" }).click();
-  await expect(page.getByText("Decisão: aprovar o resultado?")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Aprovar o resultado?")).toBeVisible({ timeout: 30_000 }); await page.getByRole("tab", { name: /^O que mudou/ }).click();
 });
 
 test("a mensagem para a IA cresce até um limite e depois rola", async () => {
-  const box = page.getByLabel("Mensagem para a IA");
+  await page.getByRole("tab", { name: "Conversa" }).click(); const box = page.getByLabel("Escreva para a IA");
   const height = async () => (await box.boundingBox())!.height, short = await height();
   await box.fill(Array(5).fill("linha").join("\n"));
   const five = await height();

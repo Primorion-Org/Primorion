@@ -1,12 +1,14 @@
 /**
  * Incidents and controlled learning (RF-10/RF-17). A proposal is never applied
- * by the Primorion: approval requires recorded regression evidence and only
- * marks the text as approved. Approval does not activate anything.
+ * by the Primorion alone: approval requires recorded regression evidence and is
+ * always of a person. From then on the rule goes with new executions, see rules.ts.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { CatalogError, choice, record, text } from "../catalog/registry.ts";
+import { shortName } from "../catalog/request.ts";
 import { transaction } from "../persistence/database.ts";
 import { redactSecrets } from "../telemetry/secrets.ts";
+import { Rules, RULE_SCOPES } from "./rules.ts";
 
 export type Severity = "critical" | "high" | "medium" | "low";
 export type Proposal = Readonly<{ name: string; rule: string; state: "draft" | "in-review" | "approved" | "rejected"; reason: string }>;
@@ -23,12 +25,13 @@ const redacted = (value: Proposal | Regression | null): string | null => value &
 const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 
 /** How the resolution written by the Primorion starts. */
-const OVERCOME = "Resolvido na própria execução.";
+const OVERCOME = "Resolvido no próprio pedido.", /** As written until 0.34.0: what is already kept has these words. */ OVERCOME_OLD = "Resolvido na própria execução.";
 
 export class Incidents {
   private readonly db: DatabaseSync;
   private readonly clock: () => number;
-  constructor(db: DatabaseSync, clock: () => number) { this.db = db; this.clock = clock; }
+  readonly rules: Rules;
+  constructor(db: DatabaseSync, clock: () => number) { this.db = db; this.clock = clock; this.rules = new Rules(db, clock); }
 
   list(): Incident[] {
     const logs = new Map<string, Incident["log"][number][]>();
@@ -57,13 +60,14 @@ export class Incidents {
     return transaction(this.db, () => {
       const now = this.clock();
       const known = this.db.prepare("SELECT id FROM incidents WHERE signature=? AND state<>'resolved'").get(input.signature);
-      const settled = known ? undefined : this.db.prepare("SELECT id FROM incidents WHERE signature=? AND state='resolved' AND resolution LIKE ? ORDER BY number DESC").get(input.signature, `${OVERCOME}%`);
+      const settled = known ? undefined : this.db.prepare("SELECT id FROM incidents WHERE signature=? AND state='resolved' AND (resolution LIKE ? OR resolution LIKE ?) ORDER BY number DESC").get(input.signature, `${OVERCOME}%`, `${OVERCOME_OLD}%`);
       if (settled) {
         // It came back: the same record goes on, so that a repeated problem is seen as one.
         this.db.prepare("UPDATE incidents SET state='open', resolution='' WHERE id=?").run(String(settled.id));
         this.note(String(settled.id), input.runId, "Voltou a acontecer.");
         return this.open(input);
       }
+      this.rules.happened(input.signature, input.runId);
       if (known) {
         const id = String(known.id);
         this.db.prepare("UPDATE incidents SET occurrences=occurrences+1, run_id=?, detail=?, updated_at=? WHERE id=?")
@@ -109,7 +113,7 @@ export class Incidents {
 
   act(id: string, input: unknown): Incident {
     const v = record(input, "Ação");
-    const action = choice(v.action, ["triage", "propose", "regression", "submit", "approve", "reject", "resolve", "reopen"] as const, "Ação");
+    const action = choice(v.action, ["triage", "propose", "regression", "submit", "approve", "use", "reject", "resolve", "reopen"] as const, "Ação");
     return transaction(this.db, () => {
       const current = this.get(id);
       const refuse = (message: string): never => { throw new CatalogError("conflict", message); };
@@ -140,7 +144,17 @@ export class Incidents {
         if (current.proposal?.state !== "in-review") refuse("A proposta precisa estar em revisão.");
         if (current.regression?.result !== "passed") refuse("Registre um teste de regressão aprovado, com evidência, antes de aprovar.");
         next.proposal = { ...current.proposal!, state: "approved", reason: text(v.reason, "Motivo", 1000) };
-        message = "Proposta aprovada. Nenhuma regra foi ativada automaticamente.";
+        const { name, rule: words } = current.proposal!;
+        this.rules.approve({ incidentId: id, signature: current.signature, projectId: current.projectId, name, text: words }, choice(v.scope ?? (current.projectId ? "projeto" : "todos"), RULE_SCOPES, "Onde a regra vale"));
+        message = "Regra aprovada e ligada. Os próximos pedidos a levam.";
+      } else if (action === "use") {
+        // The person writes the rule and turns it on in one step. Nothing says that it was tested: whether the error comes back is what tells.
+        const words = text(v.rule, "Regra", 4000), name = v.name === undefined ? shortName(words, 100) : text(v.name, "Nome da regra", 120);
+        next.proposal = { name, rule: words, state: "approved", reason: "" };
+        next.regression = { plan: "Avisar se o erro voltar em um pedido que já leva a regra.", result: "not-run", evidence: "" };
+        next.state = "triage";
+        this.rules.approve({ incidentId: id, signature: current.signature, projectId: current.projectId, name, text: words }, choice(v.scope ?? (current.projectId ? "projeto" : "todos"), RULE_SCOPES, "Onde a regra vale"));
+        message = "Regra escrita e ligada. Os próximos pedidos a levam.";
       } else if (action === "reject") {
         if (!current.proposal || current.proposal.state === "approved") refuse("Não há proposta pendente para rejeitar.");
         next.proposal = { ...current.proposal!, state: "rejected", reason: text(v.reason, "Motivo", 1000) };

@@ -1,0 +1,524 @@
+# Primorion 0.35.0: a lista completa
+
+O resumo desta versão está em [CHANGELOG.md](CHANGELOG.md). Aqui fica cada mudança desde a 0.34.0, uma por linha.
+
+**Adicionado**
+
+- O instalador não para mais quando o Claude, o Codex ou o VS Code estão ligados ao Primorion.
+- Conversa: a imagem que você anexa também vai para as IAs por chave (Google, Groq e NVIDIA) e para o Ollama, quando o modelo escolhido lê imagem. Imagem grande vai diminuída, e a original não muda.
+- Conversa: em “Quem responde” aparece quem lê imagem. Ao lado do anexo, a tela diz para quem ele vai. Se a IA escolhida não lê, a tela diz antes de enviar e mostra as que leem, com um botão para cada uma.
+- Conversa: ao trocar de IA, as imagens e os PDFs de antes não vão para a nova. Se ela precisar, anexe de novo.
+- Projetos: a ordem fica em uma lista só, “Ordenar por”, com mais recentes, mais antigos e nome de A a Z ou de Z a A.
+- As perguntas antes de perder algo aparecem em uma caixa do Primorion, e não do navegador.
+- Documentos: quatro jeitos de ver, Padrão, Edição, Visualização e Dividido. No Padrão, você escreve já vendo como fica.
+- Documentos: “Estender” deixa o texto usar a largura inteira, e “Compactar” volta para a coluna do meio.
+- Clicar em um botão ou no texto não puxa mais a tela: quem rola é você.
+- Estúdio: com a seta, o mouse aparece como seta. A mão só aparece com a ferramenta da mão ou com a barra de espaço.
+- A lista de Documentos mostra a pasta principal e a pasta docs. O que está em outras pastas fica em um grupo fechado.
+- Documentos: caixa de código com a linguagem (SQL, C#, JSON e outras) e as cores dela na leitura, tabela, riscado e linha que separa, no alto do editor. Escrever ```sql e Enter fecha a caixa sozinho. Atalhos novos: Ctrl+Shift+E (caixa de código) e Ctrl+Shift+X (riscado).
+- Conversa: anexe imagens, PDF e arquivos de texto, com o botão “+”, arrastando ou colando. Até 5 por mensagem, de até 10 MB. Imagem e PDF: com o Claude Code e o Gemini. Texto: com qualquer IA. Os anexos ficam neste computador e saem quando você apaga a conversa. Eles não vão no backup nem no pedido criado.
+- Conexões: o Claude do aplicativo, o Claude Code do terminal e o Codex têm cada um a sua linha, com a situação ao lado do nome: Não conectado, Falta abrir de novo, Conectado ou Desligado. Quando a IA abre e acha o Primorion, a tela diz.
+- Biblioteca: Fluxos, Agentes, Skills, MCPs e Meus itens explicam o que são, em três passos.
+- Biblioteca, Fluxos: o que cada selo diz fica sempre à vista, à direita da lista.
+- Biblioteca, MCPs: todos dizem se estão conectados, ao lado do nome, com a data do último teste. O que você mesmo adicionou, como o DBFlux, ganhou o botão “Testar”: abre, pergunta o que ele sabe fazer e fecha.
+- Arquivos exportados (temas, agentes, skills, fluxos e backup): as últimas linhas dizem que são do Primorion e onde baixar. Quem abrir no Bloco de Notas sabe o que é.
+- Documentos: um “?” no editor mostra o que cada marca do Markdown faz: traço, traço com colchetes, colchete com x e as outras.
+- Conexões: “IAs conectadas” e “O que foi pedido” podem ser recolhidas, e a lista de pedidos aparece em partes.
+- Menu: “Biblioteca”, entre o Estúdio e a Loja, com o que você tem: Fluxos, Agentes, Skills, MCPs e Meus itens. O Estúdio fica só para desenhar.
+- Loja: depois de instalar, o cartão mostra “Ver na Biblioteca”, que abre o item.
+- Configurações, Aparência: “Largura das telas”, a tela toda ou uma parte. Vale igual para todas, também para o Estúdio. O começo é a tela toda.
+- Projeto, Configurar: se a pasta tem uma imagem com cara de logo, o Primorion mostra e pergunta se quer usar.
+- IAs para conversar: o modelo recomendado diz por quê, na Groq, no Google e na NVIDIA.
+- Fluxos: Fluxo salvo tem o botão “Usar em um projeto” (no alto de Montar, nos cartões e nas linhas de Fluxos): escolhe o projeto, diz o efeito antes e põe na equipe os agentes que o fluxo precisa. Sem projeto, cria um e volta. Se faltam pontos, diz quais e abre o fluxo neles.
+- Cartões e linhas de Fluxos dizem em quais projetos cada fluxo é usado, também quando há rascunho por salvar.
+- Conexões: “Ligar um banco”. Você informa o tipo, o endereço, o usuário e a senha, e clica uma vez. O Primorion cadastra a conexão no DBFlux como somente leitura, testa, confere que gravar é recusado e mostra “Pronto, só leitura”. Você não cria usuário no banco, não muda modo de IA e não abre terminal.
+- Conexões: funciona com SQLite, PostgreSQL, MySQL e MariaDB. SQL Server ainda fica de fora, e a tela diz por quê.
+- Conexões: a senha vai direto para o cofre do Windows, de onde só o DBFlux lê. O Primorion não guarda a senha, e ela nunca chega à IA.
+- Conexões: antes de ligar, a tela diz que o que a IA ler do banco vai para a Anthropic, e o que o botão vai fazer.
+- Conexões: na primeira vez, o Primorion faz uma pergunta de teste ao Claude Code para provar, no seu computador, que ele só alcança o banco, sem terminal e sem ler arquivos. Se a prova não passar, nenhum banco é ligado, e a tela diz o motivo.
+- Conversa: escolha o banco em “Banco”, ao lado de “Quem responde”, e pergunte em palavras. Só o Claude Code consulta o banco. Com outra IA, a conversa avisa que a resposta virá sem o banco.
+- Conversa: a IA só consegue ler (listar tabelas, ver colunas, ler até 200 linhas por vez, contar e somar), e só o banco que você escolheu naquela conversa.
+- Conversa: dados pessoais chegam escondidos à IA: colunas com nome de CPF, e-mail, telefone, endereço ou senha, e trechos com formato de e-mail, CPF, CNPJ, telefone ou cartão dentro de qualquer texto. Nome de pessoa e texto livre em coluna de nome comum não são reconhecidos. Mostrar tudo é escolha sua, por banco.
+- Conversa: “Ver consultas” mostra o que a IA pediu ao banco naquela conversa. Em Conexões fica o registro de todos os bancos. Só o pedido aparece: os dados lidos não ficam guardados.
+- Conexões: antes de cada consulta, o Primorion confere se a conexão continua somente leitura no DBFlux. Se alguém mudou, nenhuma IA lê o banco, a tela diz o que mudou, e “Consertar” volta ao que era sem pedir a senha.
+- Conexões: se o servidor do banco não oferece conexão cifrada (SSL), o Primorion liga assim mesmo e avisa que a senha e os dados passam abertos pela rede.
+- Conexões: “Desligar” tira a conexão, a permissão e a senha. O banco de dados em si não é tocado.
+- Conexões: antes de gravar no DBFlux, o Primorion guarda uma cópia dos dados dele ao lado. Se a versão do DBFlux guardar os dados de um jeito que o Primorion não conhece, ele não grava e diz.
+- Início: a tela agora é a conversa. Escreva o que quer, sem escolher o projeto, e a resposta aparece ali mesmo. Em cima ficam as coisas que esperam você, cada uma com o motivo e o botão que resolve. Uma pergunta curta da IA se responde ali.
+- Início: as conversas recentes e o que está rodando ficam à esquerda, com Acompanhar e Interromper. A coluna pode ser escondida, e a escolha fica.
+- Início: “Desde a última vez” mostra o que terminou enquanto você estava fora, em janelas altas.
+- Início: sem nenhuma IA, três caminhos para ter a primeira: a conta que você já paga, uma de graça ou tudo no seu computador. O que você escrever fica guardado.
+- Projetos: cada projeto pode ter uma imagem. Se a pasta já tem um logo, o Primorion oferece, e só usa se você quiser. Sem imagem, ficam as letras coloridas.
+- Projetos: “Novo projeto” começa do zero. O Primorion cria a pasta, o README com a sua descrição, as regras para as IAs e o Git.
+- Projetos: “Adicionar pasta que já existe” lê a pasta e diz o que achou (README, linguagem, testes, Git), sem mudar nada nela. O jeito de testar já vem preenchido.
+- Projetos: conversar sobre o projeto, abrir no VS Code, no terminal ou na pasta, e fazer o próximo passo, sem sair da lista.
+- Backup: as imagens dos projetos vão junto.
+- Conversas: o pedido vive na conversa. O bloco dele mostra a etapa, a barra, o tempo e o que a IA faz agora, e se atualiza sozinho.
+- Conversas: quando o pedido precisa de você, tem um problema ou fica pronto, isso aparece embaixo, com os botões ali mesmo: responder, continuar, entrar na conta, passar para outra IA, autorizar os testes, aprovar o design e o resultado (com o que mudou à vista e a mesma confirmação), trazer para o projeto e parar. Abrir o pedido virou opção.
+- Conversas: com uma pergunta do pedido aberta, o que você escreve responde ao pedido. A caixa diz isso, e dá para falar com a IA.
+- Conversas: se o pedido parou e o aviso está fora da vista, um botão leva até ele. Vale também para as conversas antigas.
+- Conversas: uma sugestão como “Abrir a tela de projetos” abre a tela, sem gastar mensagem.
+- Pedido: as etapas agora são um caminho. Cada uma mostra se está pronta, andando, esperando você ou com problema, quanto levou e quantas vezes voltou para corrigir. Um clique abre o que ela fez, também das vezes anteriores.
+- Pedido: “Pedir mudança” envia o que você escreveu e a IA já refaz. “Só negar e parar” continua existindo.
+- Pedido: “Ver o fluxo inteiro” diz para onde cada etapa vai quando passa e quando não passa.
+- Limites: três escolhas com o número à vista, Econômico, Equilibrado e Sem pressa. Em “Ajustar” ficam o tempo, os tokens e quantas vezes a IA pode corrigir. Depois de três pedidos prontos, o Primorion recomenda uma pelo que os seus costumam gastar.
+- Projeto: aba Conversa, sobre o projeto aberto, e um campo sempre no pé: “Continuar” abre o pedido para você conferir, e “Só conversar” leva o texto para a conversa.
+- Projeto: a última entrega mostra o que a IA fez, os testes, os arquivos e se já está na sua pasta.
+- Estúdio: arrume uma seta à mão: puxe um trecho, arraste a ponta para outro lado da etapa, mova a etiqueta. “Voltar ao automático” desfaz. Fica guardado no fluxo.
+- Estúdio: barra flutuante embaixo: Selecionar (V), Mover o quadro (H), adicionar etapa (N), ligar (L), desfazer, refazer, organizar, zoom, ver tudo (1) e exportar.
+- Estúdio: exportar ou copiar o fluxo como imagem PNG, com fundo claro, escuro ou sem fundo, tudo ou só o selecionado.
+- Estúdio: em “Falta 1 ponto”, os botões “Ligar em Concluir” e “Colocar Revisão antes de Sua aprovação” resolvem com um clique.
+- Início, menu e conversa: quando só falta ativar de novo as IAs que você já usava, o Primorion diz isso, com “Ativar as 4 de uma vez” ali mesmo.
+- Conversas: o que o Primorion já sabe (situação dos pedidos, problemas, contas, limites) sai na hora, sem gastar IA. “Perguntar à IA mesmo assim” continua ali. Funciona até sem nenhuma IA pronta.
+- Conversas: “Pensar mais” pede de novo a resposta, com mais raciocínio.
+- Conversas: “Ver detalhes” diz onde o tempo foi: preparar, abrir o programa, primeira palavra e escrever.
+- Conversas: se outra IA costuma responder bem mais rápido neste computador, o Primorion conta. Ele nunca troca sozinho.
+- Conversas: enquanto a IA responde, você vê o que ela está fazendo: preparando a cópia, lendo tal arquivo, procurando no projeto, escrevendo. Os passos anteriores ficam em “Ver detalhes”.
+- Conversas: toda resposta termina com próximos passos para clicar.
+- Conversas: peça para olhar outro projeto pelo nome, e a conversa muda para ele na mesma resposta, com “Desfazer”. Se faltar a sua permissão, dá para permitir ali mesmo.
+- Conversas: se a conta de uma IA cair, há um botão para entrar nela de novo ou responder com outra IA.
+- IAs: se a conta de uma IA cair, todas as telas dizem “Falta entrar na conta”, com o botão “Entrar na conta”. Depois de entrar, não precisa ativar de novo.
+- Novo pedido: em “Mais opções”, escolha quem trabalha no pedido: cada agente com a sua IA, ou uma só para tudo.
+- Agentes, pedidos e etapas: uma IA que está só na conversa pode ser liberada ali mesmo, em “Usar também nos projetos”. O Primorion diz antes para quem o conteúdo é enviado.
+- Pedido parado: dá para passar a etapa para outra IA, só nela ou em todas as que faltam.
+- Estúdio, Montar: clique em “Meus fluxos”, ao lado do nome do fluxo, para ver todos os fluxos que você tem e trocar sem sair dali. Cada um mostra as etapas em miniatura, o que faz, se é seu ou oficial, quantos projetos usam e quando você mudou. Dá para buscar pelo nome ou por uma etapa.
+- Estúdio, Montar: um fluxo novo pode começar com as etapas de um pronto. Você escolhe na mesma lista, e o pronto continua como era.
+- Menu: os quatro projetos em que você trabalhou por último ficam logo abaixo de “Projetos”. Um sinal ao lado mostra se o projeto espera você, parou com erro ou tem uma IA trabalhando. A seta esconde a lista, e a escolha fica.
+- Menu: a seta ao lado de “Biblioteca” abre Fluxos, Agentes, Skills e MCPs, em qualquer tela.
+- Menu: recolha e abra pelo botão ao lado de “Buscar”, ou com Ctrl B. Em janela estreita ele começa recolhido e, aberto, fica por cima da tela até você escolher.
+- Menu: enquanto nenhuma IA está ativada, um lembrete fica no pé do menu, com o botão para escolher a sua.
+- Menu: a Loja mostra quantos itens chegaram desde a sua última visita.
+- Alto da janela: “1 trabalhando” diz quantos pedidos têm uma IA trabalhando agora. Um clique mostra quais são. Ao lado fica “Parar”, que pergunta antes.
+- Sons: o Primorion toca um toque curto em três ocasiões: quando algo terminou, quando precisa de você (aprovação, pergunta, limite ou conta que caiu) e quando algo falhou. Funciona também com a janela fechada, só com o ícone perto do relógio.
+- Configurações, Sons: ligue ou desligue tudo, cada toque com “Ouvir” ao lado, volume baixo, médio ou alto, e “Não tocar enquanto o Primorion estiver na frente”. Já vem ligado, no volume médio.
+- Sons: várias coisas ao mesmo tempo tocam uma vez só, e nada toca por algo que aconteceu antes de o Primorion abrir. A resposta de uma conversa toca quando demorou mais de 15 segundos ou quando você está em outro programa.
+- Menu recolhido: agora fica um personagem do tema acima da Loja. Todos os temas da Loja e os de época têm o seu: coruja, peixinho, pinheirinho, xícara de café, robô, boneco de neve e outros.
+- Criar tema: novo lugar “Menu recolhido”, com 23 personagens para escolher, ou nenhum. A prévia mostra o menu aberto e o recolhido.
+- Loja: a página de cada tema também mostra como fica o menu recolhido.
+- **IAs para conversar:** use uma chave da Groq, do Google AI Studio ou da NVIDIA, ou o Ollama do seu computador. Ficam em Configurações, IAs. Elas só conversam: ainda não programam.
+- **Chaves:** ficam cifradas pelo Windows neste computador e não aparecem de novo na tela. Uma chave recusada não é guardada.
+- **Conversas:** a resposta aparece aos poucos, e dá para parar.
+- **Conversas:** o uso de hoje fica ao lado de quem responde, e diz se o número é do serviço ou uma conta do Primorion. Avisa em 80%.
+- **Conversas:** no limite por minuto, a IA espera sozinha e mostra a contagem. No limite do dia, diz quando renova, se o serviço informar.
+- **Conversas:** cada serviço só recebe o resumo de um projeto depois do seu sim, com o texto à vista. Antes disso, só sabe o nome.
+- **Conversas:** ao trocar de IA no meio, um aviso diz para onde vão as falas anteriores.
+- **Ollama:** o Primorion mostra os modelos instalados, diz quais servem para a sua memória e baixa outros com andamento.
+- **Regras de cada serviço:** limites, treino e uso, com a página oficial e a data em que foi lida.
+- MCPs: lista de 13 programas para conectar, como Neon, MongoDB, Oracle, GitHub, Notion e Obsidian. Cada um diz o que é preciso, pede a chave ou o endereço, testa e mostra se conectou. A chave fica cifrada neste computador, e as IAs não veem. Por enquanto a ligação é só testada: os agentes ainda não usam.
+- Estúdio: agentes, skills e paradas ficam ao lado do desenho. Arraste para o quadro, ou solte uma skill em cima de um agente. O quadro não tem mais limite para os lados.
+- Skill solta em um agente vale só naquele fluxo. "Usar em todos" mostra antes quais fluxos e projetos mudam.
+- Fluxos: uma tela com todos os seus, do Primorion, da Loja, criados ou de arquivo.
+- Experimentar um tema por 15 segundos no programa inteiro, sem instalar e sem o tema de época por cima.
+- Selos: Oficial, Editado e Seu. O que foi mudado pode voltar ao original.
+- Criar tema: enfeites novos separados por lugar, segunda cor e o seu próprio desenho em SVG. Um SVG com qualquer coisa além de formas é recusado.
+- Escolher pasta: tela nova, com lugares conhecidos, busca, pasta nova e a janela atual do Windows.
+- Na Loja: agentes Acabamento e Texto e clareza; skills de acabamento, telas no mesmo padrão, acessibilidade, texto claro e primeira vez de quem usa; fluxo Capricho nas telas.
+- Tirar um item também nas Configurações e no Estúdio. Desinstalar é para o que veio da Loja ou de arquivo; Excluir, para o que você criou; Esconder, para o que é de outro programa.
+- Ver em cartões ou em lista, onde faz sentido.
+- "Editar" no botão direito de um arquivo do Primorion, para abrir no Bloco de Notas.
+- Fluxo "Só planejamento", na Loja: planeja, escreve os documentos, outra IA confere e você aprova. Nenhum código é escrito.
+- Agente "Escritor de documentos", na Loja: escreve requisitos, decisões e passos, e nunca mexe no código.
+- Montar: um fluxo pode não ter testes. Nesse caso ele só entrega documentos, e a tela e o pedido dizem isso.
+- Montar: botões "Colocar o limite" e "Ligar em Pausar" resolvem o ponto que falta. Dá para desfazer.
+- Canto da tela: tudo o que demora aparece em um aviso no canto de baixo, à direita, em qualquer tela: instalar e atualizar programas, entrar na conta, ativar uma IA, procurar programas, copiar relatório, ajuda da IA no pedido, execuções, baixar a versão nova, backup e conexão de MCP. Cada um diz o que está fazendo, há quanto tempo, e tem o botão que leva até lá. Dá para recolher, e cancelar quando é possível.
+- Canto da tela: no fim, o aviso diz se deu certo. O que deu certo some sozinho; o que precisa de você fica até você fechar.
+- Botão direito: um menu do Primorion para recortar, copiar, colar e selecionar tudo nos campos, copiar textos como respostas da IA, relatórios e caminhos, e abrir ou copiar um endereço de fora. Fora disso, nada aparece.
+- Estúdio: botão “Novo fluxo” em Montar, que começa do zero ou com o caminho completo.
+- Estúdio: o board pode ocupar a janela inteira, pelo botão “Tela cheia” ou pela tecla F.
+- Estúdio: puxe uma linha de qualquer lado da etapa. Ao soltar no vazio, uma caixa pergunta o que vem depois e já cria a etapa ligada.
+- Estúdio: as pontas de uma linha escolhida podem ser arrastadas para outra etapa.
+- Estúdio: Delete remove a etapa escolhida, e o caminho se emenda sozinho.
+- Estúdio: a roda do mouse, a barra de espaço e o botão do meio movem o desenho.
+- Estúdio: tudo pode ser feito só com o teclado, inclusive escolher uma linha.
+- Estúdio: o que você desenha fica guardado sozinho, como rascunho, mesmo incompleto. As execuções continuam usando a última versão até você salvar outra.
+- Estúdio: “Salvar como novo” cria outro fluxo sem mexer no que está aberto. Ao mudar um fluxo do Primorion pela primeira vez, ele é oferecido antes. Ctrl+S salva.
+- Fluxos: os rascunhos que ainda não viraram fluxo aparecem no alto da lista, com “Continuar” e “Excluir”.
+- Projetos: botão “Nova funcionalidade” no alto, em todas as abas. Uma caixa só: o que você quer, quando está pronto, onde fica e “Criar e começar”. Também abre pelo Início, pela busca do alto e pela Ajuda, e é achada por “feature”.
+- Projetos: aba “Funcionalidades”. Cada coisa que você pediu é uma linha, com todas as tentativas dentro.
+- Nova funcionalidade: “Sugerir com a IA”. Ela lê o projeto, faz até três perguntas com respostas para clicar e propõe como saber que ficou pronto, já marcado. Você desmarca, acrescenta ou cancela. Nada começa sozinho.
+- Nova funcionalidade: ao pedir algo parecido com um pedido aberto, o Primorion mostra o que já existe antes de gastar duas vezes.
+- Projetos: ao cadastrar a pasta de um projeto removido, dá para trazer o antigo de volta com o histórico.
+- Execuções: “Aprovar e trazer para o projeto” em um botão só. O que foi aprovado e ainda não entrou no projeto aparece em “Precisa de você”.
+- Execuções: se um arquivo do projeto mudou durante o trabalho, o Primorion mostra qual, não apaga nada e oferece pedir para a IA juntar os dois.
+- Execuções: “Editar o pedido” antes de começar e “Fazer de novo, com ajustes” depois.
+- Execuções: tempo e gasto da etapa que está andando, e aviso quando ela passa da metade do tempo máximo.
+- Temas: “Criar tema” à vista na Loja, no filtro Temas, no alto de Aparência e na busca do alto.
+- Menu: o menu da esquerda recolhe e abre. A escolha fica, e cada desenho diz o que é ao passar o mouse.
+- Erros e aprendizado: escreva o que as IAs devem fazer diferente e clique em “Usar esta regra”. As próximas execuções já a levam. Em “Regras” dá para ligar, desligar, escolher um projeto ou todos, e ver se o erro voltou mesmo assim.
+- Início: “Como os projetos estão” mostra quantos pedidos ficaram prontos, quantos esperam você e quantos têm problema.
+- Conversas: fale com a sua IA e veja a resposta na própria conversa. Dá para rolar, rever, continuar outro dia, mudar o nome e apagar.
+- Conversas: não precisa escolher o projeto. A IA descobre pelo que você escreve, e pergunta se ficar em dúvida.
+- Conversas: uma ideia nova vira um cartão com nome, descrição e pasta. Um clique cria a pasta, um README com a descrição e o projeto. Uma pasta que já tem coisas dentro nunca é mexida.
+- Conversas: um pedido vira um cartão com o que fazer e como saber que ficou pronto. Você começa, guarda ou ajusta. A IA nunca cria nem muda nada sozinha.
+- Conversas: as perguntas da IA têm respostas de clicar.
+- Conversas: a resposta continua se você trocar de tela, e o aviso do canto traz você de volta.
+- Conversas: cada resposta diz qual IA falou, o tempo e quanto gastou. Conversa muito longa vai resumida para a IA, com um aviso; você continua vendo tudo.
+- Conversas: senha ou chave escrita por engano é tirada antes de guardar e de enviar.
+- Conversas: sem nenhuma IA ativada, a tela mostra como ativar a primeira, e o que você escreveu fica guardado.
+- Documentos do projeto, agora com edição: a aba Documentos mostra os textos do projeto inteiro (README, pasta docs e outros), e não só três arquivos. Dê dois cliques no texto, no lugar que quer mudar, ou clique em “Editar”.
+- Barra simples para escrever: títulos, negrito, itálico, listas, tarefas, citação, link e código, com os atalhos de sempre (Ctrl+B, Ctrl+I, Ctrl+K). “Ver como fica” mostra o resultado sem sair da edição. Com espaço, dá para ver os dois lado a lado.
+- Salvar e desfazer de verdade: Ctrl+S grava no arquivo do projeto. Ctrl+Z volta passo a passo. Depois de salvo, “Desfazer o que salvei” traz a versão anterior, e “Refazer” coloca de novo.
+- Rascunho guardado: se você sair sem salvar, o Primorion pergunta e guarda o que você escreveu. Ao voltar, continua de onde parou.
+- Criar, renomear e apagar: comece com um README, uma lista de decisões ou em branco. O que você apaga vai para “Apagados”, no fim da lista, e pode voltar.
+- Conexões: a IA com quem você conversa (Claude, Codex e outras) pode pedir coisas ao Primorion: ver os seus projetos e pedidos, criar um projeto do zero ou de uma pasta que já existe, criar um pedido e acompanhar até o resultado. Fica em Configurações, Conexões.
+- Conexões: “Conectar ao Claude” (aplicativo e Claude Code) e “Conectar ao Codex” escrevem a conexão no arquivo do programa. Antes, o Primorion mostra o arquivo e o que vai escrever, e guarda uma cópia do arquivo como estava. O que já havia no arquivo continua igual.
+- Conexões: “Outra IA” mostra o texto pronto para copiar, também para IAs que rodam no Linux dentro do Windows. VS Code e opencode têm cada um o seu texto, porque leem outro formato.
+- Conexões: funciona com a versão atual da linguagem das conexões (MCP, 28/07/2026) e com as quatro anteriores.
+- Conexões: você não precisa ter o Node.js instalado. A conexão usa o que já vem dentro do Primorion.
+- Conexões: cada IA conectada tem a sua chave. Desligar é um clique e vale na hora. “Desconectar” tira do arquivo só a parte do Primorion.
+- Conexões: começar um pedido e responder às perguntas de uma etapa vêm desligados. Só você liga, por conexão, e o Primorion avisa que isso gasta o seu plano.
+- Conexões: limite por hora para cada IA (20, e você muda), e a escolha dos projetos que ela pode usar.
+- Conexões: “O que foi pedido” mostra tudo o que cada IA pediu, com o que foi feito e o que foi recusado. Esse registro não é apagado.
+- Conexões: um pedido pode ser criado como ensaio: percorre as etapas sem usar nenhuma IA e sem mudar arquivos. Serve para conhecer e para testar a conexão.
+- Execuções: “Aprovar e trazer” coloca o resultado no projeto em um clique, também em projeto com Git. Nada é enviado para a internet.
+- Execuções: antes de aprovar, o Primorion mostra os arquivos que mudaram no projeto nesse meio tempo. Dá para trazer só o resto ou devolver à IA com a pasta atual.
+- Execuções: o trabalho de uma etapa que passou do tempo, foi recusada ou interrompida fica guardado, e você pode continuar a partir dele.
+- Execuções: dá para mudar o pedido enquanto ela não começou, e fazer de novo com ajustes a partir de uma que parou ou terminou.
+- Execuções: dá para apagar a cópia de trabalho de uma execução cancelada ou já aplicada, e liberar espaço.
+- Novo pedido: a IA pode ler o projeto, fazer até três perguntas e sugerir critérios de aceite, sem começar nada.
+- Erros e aprendizado: a regra que você aprova agora vai para as IAs, no plano, no código e na revisão. Dá para ligar, desligar, valer para um projeto ou para todos, e ver se o erro voltou.
+- Projetos: um projeto removido volta com o histórico quando você cadastra a mesma pasta.
+- Módulos: campo próprio para os critérios de aceite.
+- Execuções: a execução mostra quais arquivos ficaram fora da cópia por poderem guardar senhas.
+- Ajuda: nova parte "Privacidade e licenças", com o que fica no computador e o que sai.
+- Loja e arquivos recebidos: ao abrir um fluxo de outra pessoa, o Primorion avisa se ele termina sem testes, sem revisão ou sem a sua aprovação. A prévia mostra também o papel do agente e a descrição da skill.
+- Diagnóstico: botão "Copiar relatório" em cada IA e junto de cada erro de ativação. Junta o que o Primorion viu, sem nomes, e-mail nem chave, para mandar a quem ajuda.
+- Instalar: o andamento aparece na barra de cima, em qualquer tela. No fim, um aviso diz se deu certo e o que fazer.
+- Instalar: dá para pedir várias ferramentas de uma vez. Elas entram em fila e começam sozinhas.
+- Instalar: se o computador reiniciar no meio, o Primorion pergunta se deve continuar de onde parou.
+- Gemini: se o Google pedir um código, o Primorion avisa e abre a janela para colar.
+
+**Alterado**
+
+- Documentos: dois cliques no nome mudam o nome ali mesmo, com o cursor antes do ponto da extensão, que também pode mudar. “Apagar” é vermelho e pergunta se você tem certeza.
+- Conversa: o botão de enviar é uma seta, dentro da caixa.
+- “A tela toda” vale também para o Início e para as conversas.
+- Conexões: as partes abrem e fecham como nas outras telas de Configurações, e “Projetos que ela pode usar” mostra a escolha no botão: “Qualquer projeto” ou o nome dele.
+- Biblioteca: os botões de cada cartão ficam em uma linha só, com os menos usados em ícones à esquerda.
+- Configurações, Aparência: a largura das telas começa em “Uma parte da tela”. “Espaço” e “Largura das telas” ficam lado a lado.
+- Temas de época: saiu a Primavera. Independência e Dia das Crianças valem só no dia; Festa junina, de 12 a 29 de junho; Páscoa, de quinta a domingo.
+- Conversa: o aviso embaixo do campo tem a sua própria linha e pode ser lido inteiro.
+- Menu: cada grupo é uma peça própria, sem linhas no meio, e os ícones e a marca ficam mais longe da borda.
+- Menu: “Mais opções” ficou em uma linha só. A versão aparece dentro dele, e o ponto verde virou a palavra “novidades”.
+- Estúdio: com o mouse, arrastar no vazio marca todas as etapas que a caixa pega. Para mover o desenho: a mão (H), a barra de espaço, a roda ou o botão do meio. Ctrl com clique marca várias, como o Shift.
+- Estúdio: F entra e sai da tela cheia, e outro fluxo abre do mesmo jeito. O Esc só fecha caixas.
+- Caixas: clicar fora fecha, em todo o programa. Com algo escrito, pergunta antes.
+- Temas: a cena do tema agora é o chão da janela em todas as telas. Não some ao trocar de tela, nem estica com o menu ou com as conversas. A neve de cima fica no quadro do “Bom dia”.
+- Conversas: em janela larga, a conversa é uma folha própria, com a barra e o “Ir para o fim” no canto dela.
+- Conversas: ao trocar de IA, o aviso explica o que acontece e sai sozinho.
+- Projeto: a aba “Funcionalidades” agora se chama “Pedidos”.
+- Conexões: o quadro de ligar uma IA diz que é o MCP do Primorion.
+- Configurações: o nome da parte aberta fica bem maior que o dos quadros.
+- Novo pedido: “Mais opções” virou “Quem trabalha, limites e modo”, e cada campo diz melhor para que serve. A simulação é explicada.
+- Estúdio: “Ver tudo” agora é “Recentralizar”, com desenho próprio.
+- Estúdio: desenho novo do ícone no menu.
+- Telas: mais espaço entre o título e o resto da página.
+- Menu: aberto ou recolhido fica guardado no programa, e não só na janela.
+- Conversas: a conversa com a IA agora é a mesma em todo lugar: Início, projeto, pedido e “Sugerir com a IA” têm os mesmos nomes, a mesma aparência e os mesmos botões.
+- Conversa do pedido: enquanto a IA responde, aparecem quem responde, há quanto tempo e o botão “Parar”.
+- Conversa do pedido: quando a resposta não vem, a tela diz o motivo e mostra “Tentar de novo”, sem repetir a sua mensagem, e “Responder com” outra IA, se houver.
+- Conversa do pedido: o que você escreveu e não enviou fica guardado, a resposta pode ser copiada, e a IA da conversa só muda quando você escolhe outra em “Quem responde”.
+- Resumo do projeto: “Só conversar” (ou Enter) envia no primeiro clique e abre a conversa já respondendo. “Fazer um pedido” leva o mesmo texto para a caixa do pedido.
+- “Sugerir com a IA”: a espera mostra o tempo e “Parar”, e o erro tem “Tentar de novo”. Com uma pergunta só, um clique na opção já responde. Com mais de uma, escolha e clique em “Responder”.
+- Conversas: o motivo de não poder enviar aparece em uma linha acima do campo, e não mais dentro dele.
+- Fluxos: “Novo fluxo” aberto e deixado sem mudança não fica na lista. Rascunhos com o mesmo nome aparecem com número (“Copiado 2”).
+- Montar: Em monitor largo, o board usa a largura toda da janela e um fluxo pequeno aparece maior (até 150%).
+- Montar: A imagem PNG do board leva o ícone de cada etapa.
+- OpenRouter saiu: passou a pedir crédito para criar a chave. Quem tinha uma chave guardada: ela é apagada quando o programa abre, com um aviso. As conversas continuam para ler.
+- Modelos das IAs por chave: os recomendados e os que já responderam vêm primeiro. Ao escolher, o Primorion testa e só grava se o modelo responder. O que não responde sai da lista por 3 dias, com o motivo, e outro é oferecido.
+- Cota de hoje: um lugar em Configurações, IAs, com o uso de cada IA conectada, e um resumo ao lado de “Quem responde”. Onde o limite não é informado, mostra a conta do Primorion e diz isso.
+- Ollama: dá para remover os modelos baixados, vendo quanto espaço libera. O programa avisa o que esperar neste computador antes de baixar, e diz como desinstalar o Ollama.
+- Sem nenhuma IA: primeiro aparecem as gratuitas pela internet (opencode e chave grátis); o Ollama fica por último.
+- O Primorion só baixa a situação de novo quando algo mudou. As telas trocam com menos trabalho.
+- Menu: o clique acende na hora, e a tela nova vem em seguida.
+- Projetos: o balão ao lado de “Abrir em” agora diz “Conversar”.
+- Pedidos no modo “A cada etapa”: quando uma etapa termina, o Início, os projetos, o menu, o canto da tela e a janelinha do relógio dizem que o pedido está esperando você. Antes parecia que ele continuava rodando.
+- Menu: “Conversas” saiu. Elas agora ficam no Início, e “Ver todas” abre a lista completa.
+- Painel: quatro números que levam ao lugar deles, a situação de cada projeto em palavras, a última entrega, as IAs, o que aconteceu e as entregas por semana. Só conta como entrega o que você aprovou e entrou no projeto.
+- Projetos: a situação e o próximo passo aparecem em palavras, em cartões ou em lista. A lista juntou a forma “Detalhes”, e a ordem pode ser invertida.
+- Pedidos: “Em andamento” mostra só os que estão andando. Os que esperam você ficam em “Esperando você”.
+- Estúdio: um agente só aparece trabalhando enquanto uma IA trabalha de verdade.
+- Conversas: “Nova conversa”, a busca e a lista ficam à esquerda. A coluna pode ser escondida, e em janela estreita abre por cima.
+- Conversas: “Quem responde” diz quem está sem conta, e não escolhe essa IA sozinho quando há outra pronta.
+- Canto da tela: o aviso de problema tem a cor de perigo, diz a causa e traz o botão que resolve, como “Entrar na conta”.
+- Projeto: em Configurar, tudo muda ali mesmo: imagem, nome, pastas, permissão, fluxo, equipe e testes. O que você mudou aparece no pé, com Desfazer e Salvar.
+- Projeto: “Abrir em” fica à vista no Resumo e vira um botão no alto das outras abas.
+- Funcionalidades: busca, filtros e o botão do momento em cada linha. A seta abre o combinado, as tentativas e o que dá para fazer.
+- Pedido: o que falta de você fica sempre no pé da tela, com os botões, em qualquer aba: Etapas, Conversa, O que mudou, Pedido e limites, Registro.
+- Pedido: ao aprovar, a tela diz o que foi feito, o que foi conferido, o que ninguém conferiu e quais arquivos mudam.
+- Problema parece problema: em todas as telas, o que deu errado aparece em vermelho, com o mesmo símbolo e a causa em palavras, como “Parou: falta entrar na conta do Claude Code”, e com o botão que resolve. O que espera você é amarelo, e o que está andando é azul.
+- Projetos: quando algo quebra, isso é a primeira coisa da tela do projeto. O que espera você vem logo abaixo.
+- Pedidos: o que quebrou vem primeiro na lista, e há um filtro “Com problema”.
+- Erros e aprendizado: cada erro diz se um pedido está parado por causa dele agora.
+- Estúdio: as setas acompanham a etapa enquanto você arrasta, desviam das outras etapas e não mudam de lugar ao soltar.
+- Estúdio: as setas se separam nos lados da etapa, e as etiquetas não ficam em cima de etapa nem de outra etiqueta.
+- Estúdio: “Selecionar tudo” no botão direito, no lugar de “Escolher tudo”. Entrou “Recortar”.
+- Estúdio: “Concluir” e “Revisão independente”, pelo “+”, já entram ligadas.
+- Conversas: a pasta do projeto só é copiada quando a pergunta precisa dos arquivos, e a cópia é reaproveitada na mesma conversa.
+- Conversas: as IAs respondem com raciocínio leve. Os pedidos continuam como eram.
+- Conversas: o Claude Code também conta o que está fazendo e escreve a resposta aos poucos.
+- Temas: neve, luzes, casinha, bonecos, fogos e os enfeites da Loja continuam se mexendo e pesam muito menos. O que ninguém vê espera.
+- Conversas: depois de criar um projeto ou um pedido, a conversa segue: o cartão vira uma linha e aparece o próximo passo. Se você já tinha dito qual era o primeiro pedido, ele vem pronto para conferir.
+- Conversas: os botões dizem o que fazem: “Começar agora”, “Salvar sem começar”, “Mudar o pedido”, “Mudar nome ou pasta”.
+- Conversas: a caixa de escrever fica sempre à vista, com uma barra de rolagem só, e o aviso do canto não cobre mais nada.
+- Conversas: resposta longa abre pelo começo, com títulos menores. O gasto em tokens foi para “Ver detalhes”, com explicação.
+- Pedidos: o Primorion não troca mais de IA sozinho. Se uma parar por conta, limite ou falta de resposta, ele pergunta quem continua.
+- Agentes: os que vêm com o programa e os da Loja trabalham com qualquer uma das quatro IAs, inclusive uma sozinha.
+- Revisão: quando a mesma IA escreve e revisa, isso é dito.
+- Estúdio: o fluxo novo entra na lista na hora, no topo de “Seus”, mesmo vazio. Antes ele só aparecia depois da primeira mudança.
+- Estúdio: o fluxo novo abre dizendo o primeiro passo: dar um nome e escolher entre um pronto e uma etapa.
+- Estúdio: ao trocar de fluxo com algo por salvar, uma linha avisa que ficou guardado como rascunho, com o botão para voltar a ele.
+- Fluxos: a tela usa os mesmos grupos de Montar: Seus, Do Primorion, Da Loja e De arquivo. Os rascunhos ficam em “Seus”.
+- Pedidos: é o novo nome de “Execuções”, em todas as telas, avisos e na ajuda. Cada pedido é uma vez que você manda fazer algo. Nada do que você tinha mudou, e a busca ainda acha pelo nome antigo.
+- Pedidos: o botão “Nova funcionalidade” agora é “Novo pedido”. “Funcionalidade” ficou só para as partes do projeto.
+- Menu: organizado em Trabalho (Projetos, Pedidos, Erros e aprendizado) e Criar (Estúdio). A Loja fica no fim da lista, separada por uma linha. A logo e a busca agora ficam no menu.
+- Busca: abre no meio da janela, com um clique em “Buscar” ou Ctrl K. Os resultados vêm separados em projetos, pedidos, o que dá para fazer e telas. Sem escrever nada, mostra os projetos recentes.
+- Temas: o gorro, as luzes e a paisagem foram para os lugares certos do menu novo.
+- Temas: um tema seu, feito antes, usa no menu recolhido o primeiro personagem da paisagem dele. Quem escondeu ou parou a paisagem em Animações não vê, ou vê parado, o personagem também. Em janela baixa ele some para não cobrir os itens.
+- **Conversas:** sem nenhuma IA, há também o caminho para usar uma chave ou o Ollama.
+- Diagnóstico refeito e dentro de Configurações. Windows e Linux aparecem separados em cada IA, e o botão diz o lugar: "Ativar no Linux". Dá para procurar nos dois lados, entrar na conta, instalar o Linux e ligar o Windows Sandbox por botão, com andamento e fila.
+- Loja em uma tela só: tipos, assunto e "Esconder o que já tenho" ficam em cima. O destaque ganhou novos itens e um fixo que apresenta a Loja.
+- Agente, skill, fluxo, MCP e tema têm ícones da mesma família. Os arquivos exportados também.
+- Todas as telas começam do mesmo jeito: ícone, nome, uma frase e o botão principal. Tela vazia explica o que vai aparecer ali.
+- Aparência em uma página: modo, tema, espaço, animações por lugar e o calendário dos temas de época.
+- Configurações, Diagnóstico, Ajuda e Novidades ficam no pé do menu.
+- Instalar um item: nome e botões ficam fixos, e só o meio rola.
+- Dá para criar uma execução sem nenhuma IA pronta. O pedido fica guardado, e um botão leva a ativar uma IA.
+- Tema Fada com tiara, princesa e roseiras.
+- Instalador: a primeira tela avisa que o Primorion está aberto, e o botão vira "Fechar e atualizar". A caixinha que perguntava no meio saiu. O andamento mostra uma frase só, com a barra na cor do Primorion, sem a lista de arquivos.
+- Perto do relógio, o clique direito abre uma janelinha do Primorion, com quem está trabalhando, o que espera você e os mesmos comandos de antes.
+- O instalador e as telas de abrir e de atualizar seguem o modo que você escolheu no Primorion, claro ou escuro. O Windows só decide na primeira vez, ou quando a escolha é "Igual ao computador".
+- Depois de atualizar, o Primorion diz a versão nova e leva ao que mudou. Quando chega função nova, uma tela apresenta as principais. No pé do menu, um ponto lembra até você ver.
+- Mais espaço entre o título e o conteúdo, em todas as telas.
+- As listas de opções têm a cara do Primorion em todas as telas.
+- Loja, Meus itens e Estúdio: busca e filtros em uma linha só. "Esconder o que já tenho" virou "Esconder instalados".
+- Estúdio: o nome e as partes ficam na mesma linha, em todas as telas dele, como no desenho aprovado. O mapa pequeno do fluxo aparece sempre, e a tela Fluxos explica cada selo.
+- Novidades ocupam a tela inteira: a lista das versões ao lado, cada mudança em um cartão com o ícone da parte do programa, e filtros por Novo, Mudou e Corrigido.
+- MCPs: no Estúdio ficam o Navegador, os que você conectou e os achados neste computador. Os outros estão na Loja.
+- Projetos ganhou o filtro "Esperando você".
+- Início: o Primorion se apresenta no alto, e o pedido ganhou uma caixa própria, com nome em cada campo e exemplos para começar. "Conferir o pedido" virou "Continuar".
+- Botões, links e setas seguem uma regra só em todas as telas. Ação é botão com moldura; seta para a direita leva a outra tela; seta para cima sai do Primorion; seta para baixo abre algo ali mesmo. Ao passar o mouse, a dica diz para onde vai.
+- Configurações, IAs: ative, desative e escolha onde cada IA trabalha na mesma linha, com nome em cada coluna. A ativação acontece ali, sem mudar de tela.
+- Diagnóstico: só o que o computador precisa ter, em dois sistemas, Windows e Linux. Os programas opcionais foram para a tela nova Ferramentas, em Configurações.
+- Montar fluxo: clique em uma linha para mudar ou tirar a ligação. Desfazer e refazer ficam no alto, com a lista do que você mexeu. Uma etapa desligada mostra o caminho direto. Fluxo não salvo diz "Tudo certo, falta salvar". O mapa pequeno liga e desliga.
+- Projeto: área de risco no fim de Configurar, com arquivar em amarelo e remover em vermelho. Remover não mexe na pasta.
+- Tamanho da interface em Configurações, Aparência, de 80% a 150%, na janela do Primorion.
+- Aparência: animações de cada lugar e datas do ano ficam fechadas até você abrir.
+- Loja: cada tema aparece com o fundo na cor principal dele, e "O que ele traz" tem uma cor para cada tipo de coisa. Configurações ganhou o ícone de engrenagem.
+- Voltar, Avançar e o caminho ficam na barra de cima, em todas as telas. A segunda barra, que só aparecia em algumas, saiu.
+- Todas as telas seguem a mesma régua: ícone, nome, frase e botões no mesmo lugar, a mesma distância até o conteúdo e filtros da mesma altura. O Estúdio entrou nela, com as abas embaixo do nome.
+- Loja: a barra de filtros tem sempre o mesmo tamanho, e a tela não sobe nem desce ao trocar de tipo. "Assunto" virou "Categoria".
+- Criar tema: prévia sempre à vista, com o claro e o escuro lado a lado. Dá para colar o código da cor. As opções de um enfeite têm lugar fixo, e os grupos abrem e fecham.
+- Ajuda refeita, com primeiros passos, perguntas por assunto e uma busca só.
+- Tudo o que abre e fecha tem a seta à direita.
+- Listas mais altas, com desenhos maiores e o tema e o fluxo em miniatura.
+- Depois de atualizar, uma caixa mostra de qual versão para qual e o que mudou. Aparece uma vez, no programa ou no navegador.
+- Perto do relógio, um clique abre a janelinha e dois cliques abrem o Primorion. Ela tem a mesma cara enquanto ele ainda abre, com as opções mais separadas. "Desligar o Primorion" virou "Encerrar o Primorion".
+- Instalador: "Mostrar detalhes" abre a lista do que está sendo feito, arquivo por arquivo.
+- Instalar o Codex, o Gemini, o opencode ou o Docker no Linux não pede mais a senha do Ubuntu.
+- Na Loja, a skill Tela conferida mede alinhamento, altura e espaço antes de dizer que uma tela está pronta. O agente Acabamento usa ela.
+- Loja: clicar em qualquer item, inclusive um MCP, abre uma caixa por cima. Ao fechar, a Loja está como estava. Os "Parecidos" abrem na mesma caixa, com um botão para voltar ao anterior.
+- Loja: a busca e os botões ficam na primeira linha, e todos os filtros na segunda. "Esconder instalados" virou um botão com um olho, que fica riscado quando está escondendo.
+- Instalar e desinstalar funcionam igual para tema, agente, skill, fluxo e MCP, na Loja e no Estúdio. Antes de sair, a caixa mostra onde a peça está em uso. Skills e MCPs saem desses lugares; um agente que trabalha em um fluxo só sai depois de trocado.
+- MCPs agora se instalam pela Loja, como os outros itens, e aparecem em Meus itens. Conectar vem depois de instalar. Desinstalar apaga também a chave guardada.
+- MCPs: o menu "•••" saiu. Instalar, esconder, editar, desinstalar e ver os detalhes ficam à vista, na própria linha.
+- Meus itens: a busca fica na primeira linha e os filtros na segunda, como na Loja.
+- Início: dá para pedir algo para "Um projeto novo". O Primorion pergunta a pasta e o nome, e depois abre o seu pedido para conferir.
+- A janelinha perto do relógio ficou menor.
+- Instalador: os nomes das etapas voltaram, embaixo das linhas: Conferir, Instalar e Pronto.
+- Entrar na conta de uma IA abre o seu navegador direto, sem janela de terminal e sem copiar link. Dá para cancelar, e "Ver no terminal" mostra cada linha.
+- Instalar e atualizar acontecem sem abrir janela. Para acompanhar, marque "Mostrar o terminal enquanto acontece".
+- IA com conta conectada mostra "Desconectar", em vermelho. "Desativar" só aparece no que está ativado.
+- Formulários dizem o que falta ao lado do botão, como "Falta: Critérios de aceite". Esse campo ganhou explicação e exemplo.
+- Loja: instalar um item é na hora, sem abrir o instalador. O instalador fica só para arquivos que vêm de fora.
+- Execuções: dá para começar cada uma pela lista, sem abrir, e mais de uma ao mesmo tempo.
+- Conectar o GitHub: "Abrir a página" já abre com o nome, o prazo e as permissões de leitura marcados. Falta só escolher os repositórios, gerar e colar.
+- "O que falta" diz o que aconteceu, com os nomes das etapas e o caminho, e o que fazer. "Ver a linha" e "Ver a etapa" mostram onde é.
+- Montar avisa quando ninguém no fluxo pode escrever, antes de salvar.
+- Nova funcionalidade: pedir a ajuda da IA não prende mais você na caixa. Feche, ande pelo programa, e o aviso traz o pedido de volta, com as sugestões e as suas respostas guardadas. O mesmo vale para “Perguntar à IA onde fica melhor”.
+- Diagnóstico: “Copiar relatório” continua se você sair da tela, e o aviso tem o botão para copiar quando ficar pronto.
+- Barra de cima: a instalação em andamento saiu de lá e foi para o canto, junto com o resto. O aviso de versão nova também.
+- Seleção de texto: arrastar o mouse não seleciona mais a tela inteira. Só se seleciona o que vale copiar, e Ctrl+A escolhe o campo ou o texto em que você está.
+- Janela do programa: F5, Ctrl+R, Ctrl+P e Ctrl+S não recarregam, imprimem nem salvam a página. Links e imagens não saem arrastados.
+- Fluxos: a etapa “Plano” agora se chama “Planejamento”, igual ao agente. “Aprovação humana” virou “Sua aprovação”. Os seus fluxos mudam de nome sozinhos, uma vez.
+- Estúdio: o board foi redesenhado. As peças ficam à esquerda, os dados da etapa à direita, e os dois recolhem. Nada cobre mais o desenho.
+- Estúdio: de longe, as etapas mostram só o nome, com letra maior, e as linhas mostram um desenho no lugar do texto.
+- Estúdio: “Exportar” e “Excluir” ficam em “Dados do fluxo”. Depois de excluir, você volta para a lista de fluxos.
+- Estúdio: clicar em uma peça não cria mais a etapa. Arraste a peça ou use o botão de mais, que já liga na etapa escolhida.
+- Estúdio: uma etapa solta em cima de outra encosta no lugar vago mais perto.
+- Estúdio: o limite de tentativas fica na própria linha que volta, como “Não passou · até 2×”. Clique nela para mudar o número e o que acontece quando acabar. Toda linha que volta já nasce com limite. Os seus fluxos continuam iguais.
+- Estúdio: trocar de tela ou de fluxo não pergunta mais se você quer perder o que fez, porque nada se perde. “Descartar as mudanças” pergunta antes.
+- Estúdio: uma linha escolhida, ou com o mouse em cima, não ganha mais um preenchimento amarelo.
+- Estúdio: o botão de tela cheia tem o mesmo estilo nos dois tamanhos.
+- Estúdio: cada grupo de peças abre e recolhe pelo título, mostra quantas peças tem e lembra a sua escolha.
+- Estúdio: “Alinhar à grade”: as etapas grudam nos pontos do board e no centro das vizinhas, com uma linha que mostra o alinhamento. Segure Alt para soltar em qualquer lugar. “Alinhar tudo agora” arruma o que já existe, e dá para desfazer.
+- Estúdio: o painel da direita tem os mesmos botões aberto e recolhido: etapa ou ligação, dados do fluxo e o que falta, com o número sempre à vista.
+- Estúdio: escolha várias etapas com Shift e arrastar, Shift e clique ou Ctrl+A. Ctrl+D duplica, Ctrl+C e Ctrl+V copiam também para outro fluxo, com as linhas entre elas.
+- Estúdio: “Ver tudo”, os botões de zoom e “Ver a etapa” deslizam até o lugar, em vez de pular. Quem desligou o movimento em Aparência continua sem ele.
+- Estúdio: o botão direito do mouse abre um menu do próprio board, em uma etapa, em uma linha e no fundo, com os atalhos ao lado. Shift+F10 abre o mesmo menu.
+- Estúdio: um clique na bolinha da etapa, ou Alt e uma seta, pergunta qual é a próxima e já a coloca ao lado, ligada. Se já havia uma próxima, a nova entra no meio.
+- Estúdio: ao arrastar uma etapa, só as linhas dela se mexem, e os selos não pulam. Ficou mais leve.
+- Execuções: o comentário ao aprovar é opcional. O motivo ao negar vai para a IA.
+- Execuções: “Continuar” no lugar de “Verificar e retomar”, em um passo só.
+- Nova funcionalidade: um pedido de tela ou de sistema já vem para entregar código, e não só documentos.
+- Novo projeto: depois de escrever um pedido, só a pasta e o nome são pedidos. O resto fica em “Mais opções”.
+- Projetos: o que era “módulo” agora se chama funcionalidade.
+- Backup: as conversas entram na cópia, até 8 MB, das mais novas para as mais antigas. Os cartões voltam como texto, sem botões.
+- Abertura: a tela de conversas só é carregada quando abre.
+- Uma execução que já começou usa uma cópia feita antes. O que você mudar nos documentos vale para as próximas. Em projeto com Git, as IAs só veem depois de um commit. A tela avisa nos dois casos.
+- O máximo é 512 KB por documento.
+- Dados: o arquivo de dados passa ao formato 9, com as conexões e o registro. Uma cópia do formato anterior fica ao lado, como sempre.
+- Execuções: quando as IAs estão ocupadas, a próxima etapa espera a vez, em vez de parar com erro.
+- Execuções: aprovar não exige mais motivo. Negar exige, e o motivo chega à IA.
+- Design: a IA faz no máximo três voltas por etapa, sem ler o projeto de novo em cada uma, e desenha só as telas pedidas. O limite de tokens agora vale também entre essas voltas.
+- Execuções: um pedido igual a outro que está aberto avisa antes de criar.
+- Projetos: remover avisa quando há resultado aprovado que ainda não foi para a pasta.
+- Módulos: remover um módulo tira do projeto a pasta que ele criou. Do computador, só se estiver vazia.
+- Estúdio: um fluxo em que alguém escreve depois dos testes ou da revisão é avisado ao salvar, e não no fim da execução.
+- Execuções: a conferência de documentos se apresenta com esse nome, e não como teste.
+- Navegador: a página só abre pelo Primorion, com um clique em "Abrir no navegador". Outro programa ou outra pessoa do computador não entra mais só digitando o endereço. Pelo terminal, o endereço serve uma vez, e Enter dá outro.
+- Projetos: arquivos como `.env.production`, chaves e `credentials.json` não vão mais para a cópia em que as IAs trabalham. Eles continuam na sua pasta e no seu Git. Antes, um `.env` no Git impedia a execução.
+- Agentes: saiu a opção "Usar a internet", que não fazia nada. As IAs trabalham sem abrir sites.
+- Só documentação: a execução não aceita mais arquivos que configuram programas. Arquivos json e yml só dentro de pastas como `docs`.
+- Gemini: "Conta conectada" só aparece quando o programa do Google responde no lugar em que ele vai trabalhar. Antes bastava existir um arquivo.
+- Gemini: um arquivo da conta que ficava de fora da área de trabalho agora entra junto. Falta provar no Windows: a ligação da conta ainda não foi confirmada em um computador de verdade.
+- Gemini: mensagens diferentes para conta fora, conta antiga, programa que não responde, internet e proteção que não abriu.
+- Gemini: "Desconectar" usa também a saída oficial do programa do Google.
+- Janelinha do relógio: as execuções não aparecem mais nela.
+- Instalador: diz quando a versão que está no computador é mais nova, e mostra "em teste" e a data nas montagens de teste.
+- Abertura: o Primorion abre mais rápido e ocupa cerca de 60 MB a menos de memória. A parte que conduz as execuções só é carregada na primeira execução.
+- Temas e animações: os enfeites param quando você fica 15 segundos em outro programa, e voltam a se mexer quando você volta. Antes gastavam processador o tempo todo.
+- Todas as telas: quem tem muitas execuções espera menos a cada atualização da tela. Quando nada mudou, a tela não é refeita.
+
+**Corrigido**
+
+- “Compacto” agora muda todas as telas: cabe mais, com a mesma letra. Antes quase não fazia diferença.
+- Início: nenhum boneco fica escondido atrás do campo de escrever.
+- Clicar em um botão não faz mais a tela piscar, e abrir uma caixa por cima de uma lista não refaz a tela de trás.
+- Painel: “O que aconteceu” fica logo abaixo dos projetos, sem o espaço vazio.
+- Menu: a versão fica sempre à vista, embaixo de “Mais opções”, e o aviso de novidades não cobre mais o nome. O menu ficou um pouco mais largo.
+- Temas de Natal e de Ano-Novo: as luzes ficam presas no fio.
+- Projeto, Configurar: “Abrir” fica na linha do campo do fluxo.
+- Conversas: trocar de conversa ou de IA não faz mais a caixa de escrever subir ou descer.
+- Ollama: “Procurar de novo” não pisca mais, e diz quando procurou e o que achou.
+- Novo pedido: a borda do campo em uso não aparece mais cortada, e abrir as opções não empurra a tela.
+- Pedido: clicar em uma etapa com a barra arrastada não faz mais a barra voltar para o começo.
+- Biblioteca: ao trocar de aba, o título e as abas não piscam nem mudam de lugar. Só o que está embaixo muda.
+- Estúdio: recolher os grupos de peças não empurra mais os números e as setas para o lado.
+- Projeto: abrir a aba Conversa não empurra mais a tela alguns pontos para o lado.
+- Projeto, Configurar: “Trocar” e “O que há nela” ficam na mesma linha.
+- Teclado: depois de salvar uma escolha, o teclado continua no botão em que você estava.
+- Pedido: as respostas enviadas juntas aparecem sempre em uma linha só na conversa.
+- Backup: o seu nome volta junto ao restaurar.
+- Início: clicar num exemplo leva o cursor para a caixa, mesmo antes de a conversa terminar de abrir.
+- Tema de Natal: a casinha volta a ter a parede marrom. O aviso do tema espera um lugar livre e, depois de visto, não volta.
+- Canto da tela: o aviso não muda mais o tamanho nem a posição de nenhuma tela. Se fosse cobrir a caixa de escrever, ele encolhe e vai para um lugar livre.
+- Pedidos: “Esperando você” mostra os mesmos pedidos que o Início, o menu e o Painel contam, inclusive os que deram problema.
+- Projeto: o número ao lado de “Esperando você neste projeto” agora é o de linhas da lista. O que não cabe aparece com um clique.
+- Pedido: o botão Continuar fica alinhado com a caixa “Continuar de”.
+- Estúdio: a tela cheia agora cobre o menu e os enfeites. A barra da janela continua à vista.
+- Estúdio: mover etapas, mover o quadro e dar zoom ficaram muito mais leves, também com o tema de Natal.
+- Estúdio: o zoom não mostra mais “73%%”.
+- Estúdio: Ctrl+A fora do desenho não seleciona as etapas.
+- Tema de época: o convite não aparece mais por cima da caixa de escrever.
+- Conversas: a IA não diz mais que os MCPs ligados chegam até ela. Por enquanto eles funcionam fora do Primorion.
+- Configurações, IAs: “Ativar todas” inclui a IA que também tem versão nova.
+- Computador lento: a tela diz que está esperando e mostra o que já sabia, em vez de parecer travada.
+- Entrar na conta de uma IA não procura mais todos os programas do computador de novo. Se o navegador não abrir, há o botão “Abrir a página de novo”.
+- Conversas: depois de criar um projeto, a conversa ficava presa nele, e a IA dizia que os outros não estavam disponíveis.
+- Conversas: “Começar” barrava o pedido para perguntar a linguagem, mesmo com ela na pasta. Agora o cartão diz como vai testar antes do clique (“JavaScript, com npm ci e npm run testar”), com “Mudar”. Pasta sem programa não barra: as IAs escolhem no plano, e o Primorion olha de novo antes de testar.
+- Conversas: o cartão do pedido mostra o texto em até 4 linhas, com “Ver tudo”.
+- IAs: o quadro de aviso não passa mais da borda do cartão, em nenhuma largura.
+- Claude Code: um problema de rede não é mais confundido com falta de conta.
+- Estúdio: em janela estreita, a lista de peças não abre mais por cima do desenho, e os botões do alto não saem da tela.
+- Gemini: a ativação falhava na última etapa. O programa do Google deixou de aceitar uma palavra que o Primorion enviava no modo de leitura.
+- Codex e Gemini apareciam como "Não instalado" com a versão ao lado. Agora a tela diz se faltou olhar no Linux ou se a IA só está no Windows.
+- A primeira ativação de uma IA podia falhar com o Linux fechado. Ele é aberto e lido antes.
+- Ativar uma IA desligava os botões de todas as outras.
+- Uma instalação do Linux recusada aparecia como terminada.
+- Quem só tinha o Linux do Docker não via o botão de instalar o Linux.
+- As caixas de confirmação abrem no meio da tela.
+- As setas das listas ficavam coladas na borda.
+- Com um nome comprido, o menu ganhava uma barra de rolagem e saía do lugar. No pé do menu fica "Mais opções", com a versão.
+- As opções de um MCP no fim da tela abriam para fora da janela. Agora abrem para cima.
+- A tela piscava inteira ao trocar de aba no Estúdio ou de versão em Novidades. Agora só o conteúdo troca.
+- O conteúdo andava para o lado quando a barra de rolagem aparecia ou sumia.
+- Os filtros de Novidades dizem o que contam, como "O que mudou (11)".
+- Em "O que mudou", uma resposta aberta fechava quando o arquivo era lido de novo. Agora ela fica, com o que você escreveu.
+- "Ctrl K" ficava fora do centro da busca, e "Mais opções" fora da coluna do menu.
+- Com uma caixa aberta, os botões da janela ficavam travados. Agora minimizar, maximizar, mover e fechar funcionam sempre, com qualquer caixa aberta.
+- Loja: o destaque é da Loja inteira. Ele fica igual e parado ao trocar de tipo ou de filtro, e só os itens embaixo mudam.
+- O caminho da barra de cima guardava um pedaço da tela anterior, como "Estúdio / Loja / MCPs", e ia somando nomes.
+- Início: sem nenhum projeto, a caixa de pedido sumia. Ela agora aparece sempre.
+- Botão Exportar: ganhou moldura e o desenho ficou no meio. Vale para todo botão que só tem um desenho, em todas as telas.
+- Conectar um MCP: "Abrir a página" e "Página oficial" não abriam nada na janela do Primorion. Agora um aviso diz para onde vai e deixa copiar o endereço.
+- Ajuda: os desenhos de "O que o Primorion sempre protege" estavam fora do centro.
+- A janelinha perto do relógio aparecia com uma borda branca em volta no Windows 10, também no tema escuro.
+- Gemini: a conta entrava e o Primorion não achava, porque o programa do Google guardava em outro lugar. Agora ela fica onde ele procura.
+- "Conta conectada" só aparece depois de conferida. Antes, a tela podia dizer que sim e que não ao mesmo tempo.
+- Abrir o projeto no terminal: usa o Windows Terminal quando ele está instalado.
+- Conectar um MCP: ao colar uma chave, aparecia um segundo olho dentro do campo.
+- Diagnóstico: abrir os Detalhes de uma IA não empurra mais a coluna do lado.
+- Instalador: a imagem do lado cortava os nomes das etapas. Eles ficam em cima das linhas.
+- Gemini: a conta continuava sem ser achada. O programa do Google, desde a versão 1.6, guarda a conta em outro arquivo, que o Primorion não conhecia.
+- Animações: com o movimento desligado, o brilho da barra de andamento continuava passando. Agora para também.
+- Telas: a linha verde que às vezes aparecia ao lado do menu não aparece mais.
+- Estúdio: o “Desfazer” do aviso, depois de remover uma etapa, traz a etapa de volta e não mexe no que você fez antes.
+- Estúdio: clicar e arrastar funcionam na etapa inteira, também em cima das skills.
+- Estúdio: Esc cancela o que você está arrastando ou ligando, e tudo volta como estava.
+- Estúdio: depois de descartar as mudanças, “Refazer” não traz mais o que foi descartado.
+- Nova funcionalidade: a recomendação da IA não cria mais uma pasta vazia ao lado do projeto. Pasta separada só para quem pede.
+- Nova funcionalidade: a lista “Critérios de aceite” escrita no pedido vai para o campo certo, e não aparece duas vezes. Os critérios de outro pedido não entram no novo.
+- Nova funcionalidade: fechar a caixa ou trocar de tela não apaga o que foi escrito.
+- Projetos: uma pasta apagada no computador pode ser tirada do projeto com um clique.
+- Execuções: uma pergunta da IA não aparece mais como “Bloqueada”, e o que você interrompeu não aparece como “Falhou”.
+- Execuções: pedido só de documentos não diz mais que “os testes passaram”, nem conta como teste no Painel.
+- Execuções: o tempo mostrado é o de trabalho, e não cresce mais com a execução parada.
+- Início: o aviso do tema de época sai da frente quando você começa a escrever.
+- Telas: com uma caixa aberta, os avisos do canto não cobrem mais os botões dela.
+- Loja: ao trocar de filtro, os cartões aparecem sem andar. O clique acerta o cartão que você viu.
+- Menu: a versão aparece inteira, e na dica quando o menu está recolhido.
+- Nova funcionalidade: a caixa usa a largura da tela, em duas colunas, com os botões sempre à vista. A de configurar projeto também.
+- Nova funcionalidade: o Primorion reconhece o teste que o projeto já tem, mesmo com outro nome, como “testar”, e mostra o comando que vai rodar. Se não há teste, a IA cria os primeiros.
+- Nova funcionalidade: o que falta é um botão que leva até o lugar certo, com o motivo.
+- Execuções: a que parou no meio aparece como “Parada, esperando você continuar”, com o botão “Continuar”, e não mais como rodando.
+- Execuções: uma execução interrompida podia ficar presa para sempre quando a pasta do projeto mudava de lugar. Agora sempre dá para cancelar.
+- Execuções: fechar o programa enquanto a cópia era preparada travava aquela execução.
+- Execuções: uma execução podia terminar como concluída sem nenhum arquivo, com a última pergunta da IA perdida.
+- Execuções: o tempo com o programa fechado contava como trabalho.
+- Execuções: o gasto de uma etapa interrompida aparecia como zero. Agora diz que a IA não informou.
+- Execuções: o aviso de arquivo descartado podia aparecer em outra execução.
+- Projetos: uma pasta extra que sumiu não impede mais um pedido que não mexe nela.
+- Backup: restaurar podia deixar dois projetos na mesma pasta.
+- Dados: abrir pela pasta do código podia trocar os dados atuais pelos antigos. Agora nada é apagado.
+- Dados: abrir uma versão nova com a antiga ainda aberta não muda mais o arquivo de dados. Voltar para uma versão antiga explica o motivo em português.
+- Um erro dentro do tratamento de outro erro podia fechar o Primorion com tudo o que estava rodando. Agora só aquele trabalho para, e o registro da abertura anterior fica guardado.
+- Projetos: "Criar repositório" gravava o `.env` e as chaves no Git. Agora eles ficam de fora, com aviso.
+- Projetos: um programa chamado `git.exe` dentro da pasta do projeto podia rodar no lugar do Git.
+- Projetos: um projeto baixado podia rodar um programa só por ser aberto na tela.
+- Geral: um arquivo pequeno, feito de um certo jeito, travava o Primorion.
+- Geral: senhas de banco e chaves do Google, Stripe, Neon, GitLab, npm e outras agora são reconhecidas e escondidas.
+- Backup: não aceita mais um módulo com senha na descrição, e esconde senhas escritas em textos.
+- Exportar: o nome da pessoa saía pela metade quando tinha espaço.
+- Instalador: o componente WebView2 só é aberto se tiver a assinatura da Microsoft. O programa leva as licenças de quem fez cada parte.
+- Janelinha do relógio: um nome comprido criava barras de rolagem e cortava o topo.
+- Cancelar uma instalação encerra também o que ela abriu no Linux. Quando é o Windows que está instalando, a tela diz que não dá para cancelar.
+- Ativar uma IA: quando a proteção não abria, a tela mandava conferir a internet.
+- Ao voltar para uma versão de número menor, não aparece mais "Primorion atualizado".
+
+**Segurança**
+
+- Conversas: arquivos de configuração com senha no meio, como `appsettings.json`, vão para a IA com a senha escondida. Nos pedidos eles ainda vão inteiros.
+- Conversas: a IA nunca é trocada sozinha. Se ela não pode responder, o Primorion diz o motivo e espera você escolher. Antes de trocar, diz para qual empresa a conversa inteira passa a ir.
+- IAs: o Primorion pede ao Claude Code e ao Codex que não enviem números de uso nem relatórios de erro. O Gemini e o opencode não têm essa opção para o Primorion usar.
+- Pedidos: no ritmo “Só no fim”, os testes pedem o seu sim uma vez por pedido, e de novo se o comando mudar. Eles rodam no seu computador, com o seu acesso e com internet.
+- Projetos: mais arquivos de senha, bancos em arquivo e cópias de dados ficam fora do que a IA recebe, e a tela diz quais. Chaves do Mercado Pago, da Asaas e de outros serviços também são escondidas.
+- Privacidade: o aviso em Ajuda diz tudo o que sai do computador, para quem, e como desligar.
+- Ninguém grava por cima do seu texto: se o VS Code, uma IA ou o Git mudar o arquivo enquanto você edita, o Primorion mostra o que mudou e você escolhe qual versão fica. A outra continua recuperável.
+- Senhas: arquivos que guardam senhas não aparecem na lista. Se entrar uma senha em um documento, o Primorion avisa antes de gravar.
+- Conexões: nenhuma IA conectada aprova resultado, traz para a pasta do projeto, apaga, instala, mexe em contas, senhas, configurações ou nas próprias permissões. Isso não existe para elas.
+- Conexões: com o Primorion fechado, a IA recebe “Abra o Primorion e tente de novo”. Ela nunca abre o programa.
+- Conexões: “Parar os agentes” recusa tudo o que as IAs conectadas pedirem, até você religar.
+- Conexões: uma IA que está trabalhando dentro de um pedido do Primorion nunca recebe esta conexão.
+- Conexões: o Primorion guarda só um resumo da chave. A chave inteira fica no arquivo da IA conectada, ou no texto que você copiou, e não aparece de novo na tela.
+- Conexões: o que vem de um projeto ou de um pedido chega à outra IA marcado como conteúdo para ler, e não como ordem.

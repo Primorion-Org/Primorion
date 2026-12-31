@@ -10,7 +10,7 @@ export const SCENARIOS = {
   "review-rejects": "Revisor reprova",
 } as const;
 export type Scenario = keyof typeof SCENARIOS;
-export type TestTotals = Readonly<{ total: number; passed: number; failed: number; pending: number }>;
+export type TestTotals = Readonly<{ total: number; passed: number; failed: number; pending: number; /** Absent in runs from before, which are tests. */ kind?: "testes" | "documentos" }>;
 
 export type SimulatedStage = Readonly<{
   scenario: Scenario; kind: "agent" | "gate" | "review"; writes: boolean; visit: number; priorAttempts: number;

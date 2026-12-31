@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -115,4 +116,81 @@ test("review by Codex 0.19.0, B3 and B4: the stop holds every diagnostic, surviv
     await server.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
+});
+
+test("API: a second program never changes the format of a file that another has open", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "harness-trava-")), databasePath = path.join(dir, "t.sqlite");
+  const old = new DatabaseSync(databasePath), lock = new DatabaseSync(`${databasePath}.owner`);
+  old.exec("PRAGMA user_version=99");
+  old.close();
+  lock.exec("BEGIN EXCLUSIVE");
+  try { await assert.rejects(startServer({ port: 0, databasePath }), /já está aberto/); } finally { lock.close(); }
+  await assert.rejects(startServer({ port: 0, databasePath }), /versão mais nova/);
+  await assert.rejects(startServer({ port: 0, databasePath }), /versão mais nova/, "the lock was released");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("API: repeated request, removed project that comes back, folders, rules and what the screens use to decide", async () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "harness-rotas-"))), folder = path.join(dir, "Meu projeto"), more = path.join(dir, "extra");
+  mkdirSync(folder); mkdirSync(more);
+  const server = await startServer({ port: 0, databasePath: path.join(dir, "t.sqlite"), real: new RealExecutor({ evidencePath: path.join(dir, "nenhuma.json"), workspacesPath: path.join(dir, "trabalho") }) });
+  const call = async (route: string, body?: unknown, status = 200) => {
+    const response = await fetch(server.url + route, { method: body === undefined ? "GET" : "POST", headers: { Authorization: `Bearer ${server.token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const value = await response.json() as any;
+    assert.equal(response.status, status, JSON.stringify(value));
+    return value;
+  };
+  try {
+    const team = (await call("/api/state")).agents.map((a: any) => a.id), data = { name: "P", description: "", rootPath: folder, workflowId: "implementacao", team, allowAgents: true, parts: [{ name: "Extra", kind: "outro", path: more, checks: [] }] };
+    const project = await call("/api/projects", data), ask = { projectId: project.id, title: "T", objective: "O", criteria: "C", scenario: "success", requireApproval: true };
+    const run = await call("/api/runs", ask);
+    assert.equal((await call("/api/runs", ask, 409)).existing, run.id);
+    assert.equal((await call("/api/runs", { ...ask, again: true })).id, "R-002");
+    assert.equal((await call(`/api/runs/${run.id}/request`, { title: "Novo" })).run.title, "Novo");
+    const detail = await call(`/api/runs/${run.id}`);
+    assert.deepEqual([detail.queued, detail.current, detail.undone, detail.stopped, detail.used.unknown], [false, null, null, null, 0]);
+    assert.equal((await call(`/api/runs/${run.id}/landing`)).kind, null);
+    await call(`/api/projects/${project.id}/remove`, {}, 409);
+    for (const id of [run.id, "R-002"]) await call(`/api/runs/${id}/cancel`, { reason: "x" });
+    assert.equal((await call(`/api/runs/${run.id}/again`, { objective: "Outro" })).from, run.id);
+    await call("/api/runs/R-003/cancel", { reason: "x" });
+    const module = await call(`/api/projects/${project.id}/modules`, { name: "M", description: "d", criteria: "abre a lista", targets: [{ kind: "back", path: path.join(dir, "novo") }] });
+    assert.equal((await call("/api/state")).modules[0].criteria, "abre a lista");
+    assert.deepEqual((await call(`/api/modules/${module.id}/remove`, {})).folders, [{ path: path.join(dir, "novo"), deleted: true }]);
+    assert.deepEqual((await call(`/api/projects/${project.id}/parts/${project.parts[0].id}/remove`, {})).parts, []);
+    assert.match((await call(`/api/projects/${project.id}/request-advice`, { objective: "x" }, 409)).error, /ativar uma IA/);
+    await call(`/api/projects/${project.id}/remove`, {});
+    assert.match((await call(`/api/runs/${run.id}/report`)).markdown, /Projeto: P/);
+    assert.deepEqual((await call("/api/projects", { ...data, parts: [] }, 409)).removed, { id: project.id, name: "P", runs: 3 });
+    const back = await call(`/api/projects/${project.id}/restore`, {});
+    assert.deepEqual([back.id, back.allowAgents, (await call("/api/state")).runs.length], [project.id, false, 3]);
+    assert.match((await call("/api/projects", { ...data, rootPath: more, parts: [] })).warning, /Já existe outro projeto chamado “P”/);
+    const { id } = await call("/api/incidents", { title: "E", detail: "d", severity: "low" });
+    for (const act of [{ action: "propose", name: "N", rule: "R", plan: "p" }, { action: "regression", result: "passed", evidence: "ok" }, { action: "submit" }, { action: "approve", reason: "ok" }]) await call(`/api/incidents/${id}`, act);
+    const [rule] = (await call("/api/state")).rules;
+    assert.deepEqual([rule.on, rule.scope], [true, "todos"]);
+    assert.equal((await call(`/api/rules/${rule.id}`, { on: false })).on, false);
+    await call(`/api/rules/${rule.id}`, { scope: "projeto" }, 400);
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the page alone does not give the key: any program could ask for the page", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "harness-entrada-"));
+  let now = Date.now();
+  const server = await startServer({ port: 0, databasePath: path.join(dir, "t.sqlite"), clock: () => now, real: new RealExecutor({ evidencePath: path.join(dir, "nenhuma.json"), workspacesPath: path.join(dir, "trabalho"), claude: () => null, codex: () => null }) });
+  const enter = async (code: unknown, headers: Record<string, string> = {}) => { const r = await fetch(`${server.url}/api/enter`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ code }) }); return { status: r.status, body: await r.json() as { token?: string } }; };
+  const codeOf = (door: string) => new URL(door).searchParams.get("entrada")!;
+  try {
+    assert.equal((await fetch(server.url)).status, 200, "without the screen, nothing here would be proved: npm run preparar");
+    for (const at of ["/", "/index.html", "/?entrada=qualquer", `/?entrada=${codeOf(server.door())}`, "/app.js"]) assert.ok(!(await (await fetch(server.url + at)).text()).includes(server.token), at);
+    for (const code of ["", "x", null, 1, {}, "__proto__", server.token]) assert.equal((await enter(code)).status, 401);
+    const code = codeOf(server.door());
+    assert.equal((await enter(code, { Origin: "https://evil.invalid" })).status, 403);
+    assert.deepEqual(await enter(code), { status: 200, body: { token: server.token } });
+    assert.equal((await enter(code)).status, 401, "it serves once");
+    const waits = codeOf(server.door()), gone = codeOf(server.door());
+    server.left(gone); now += 24 * 3600_000;
+    assert.equal((await enter(gone)).status, 401, "one that left to a browser does not last");
+    assert.equal((await enter(waits)).status, 200, "one that is still with the program waits");
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }); }
 });

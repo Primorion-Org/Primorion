@@ -106,9 +106,12 @@ test("revoking a run affects the next authorization read; failed transactions le
   db.close();
 });
 
+/** What version 6 added, taken back. */
+const WITHOUT_9 = "DROP TABLE mcp_log; DROP TABLE mcp_keys;", WITHOUT_8 = `${WITHOUT_9} DROP TABLE chat_messages; DROP TABLE chats;`, WITHOUT_6 = `${WITHOUT_8} DROP TABLE drafts; DROP TABLE rule_log; DROP TABLE rules; ALTER TABLE runs DROP COLUMN source; ALTER TABLE runs DROP COLUMN stopped; ALTER TABLE modules DROP COLUMN criteria;`;
 test("a version 1 database is upgraded without losing data", () => onDisk(file => {
   const db = openDatabase(file);
   // Rebuild the version 1 shape: drop what later versions added.
+  db.exec(WITHOUT_6);
   db.exec("DROP TABLE comments; DROP TABLE messages; DROP TABLE modules");
   for (const column of ["pace", "max_tokens", "max_minutes"]) db.exec(`ALTER TABLE runs DROP COLUMN ${column}`);
   db.exec("DROP TABLE stage_outputs");
@@ -122,6 +125,7 @@ test("a version 1 database is upgraded without losing data", () => onDisk(file =
   const kept = new DatabaseSync(`${file}.formato-1`);
   assert.deepEqual([kept.prepare("PRAGMA user_version").get()!.user_version, kept.prepare("SELECT name FROM projects").get()!.name], [1, "P"], "the file as it was is kept beside it");
   kept.close();
+  upgraded.exec(WITHOUT_6);
   upgraded.exec("DROP TABLE comments; DROP TABLE messages; DROP TABLE modules; ALTER TABLE projects DROP COLUMN main_kind; ALTER TABLE projects DROP COLUMN parts; ALTER TABLE runs DROP COLUMN pace; ALTER TABLE runs DROP COLUMN max_tokens; ALTER TABLE runs DROP COLUMN max_minutes; PRAGMA user_version=2");
   upgraded.close();
   const again = openDatabase(file);
@@ -132,7 +136,7 @@ test("a version 1 database is upgraded without losing data", () => onDisk(file =
 /** A database in the format of version 4, with one setting. */
 function older(file: string, value: string): void {
   const db = openDatabase(file);
-  db.exec(`DROP TABLE comments; DROP TABLE messages; INSERT OR REPLACE INTO settings VALUES ('marca','${value}'); PRAGMA user_version=4`);
+  db.exec(`${WITHOUT_6} DROP TABLE comments; DROP TABLE messages; INSERT OR REPLACE INTO settings VALUES ('marca','${value}'); PRAGMA user_version=4`);
   db.close();
 }
 const mark = (file: string) => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare("SELECT value FROM settings WHERE key='marca'").get()!.value; } finally { db.close(); } };
@@ -166,5 +170,56 @@ test("operational path is fixed at the checkout root; foreign or newer databases
   const db = openDatabase(file);
   db.exec("PRAGMA user_version=99");
   db.close();
-  assert.throws(() => openDatabase(file), /Unsupported database schema 99/);
+  assert.throws(() => openDatabase(file), /versão mais nova do Primorion.*formato 99/);
+}));
+
+test("format 5 becomes 6 with everything in it: approved rules arrive switched off, stopped runs say why, and the copy is kept", () => onDisk(file => {
+  const db = openDatabase(file);
+  db.exec(WITHOUT_6);
+  db.exec(`INSERT INTO projects (id,name,description,workflow_id,team,created_at,updated_at) VALUES ('p-1','Loja','','w','[]',1,1);
+    INSERT INTO modules VALUES ('m-1','p-1','Pedidos','x','[]',1);
+    INSERT INTO incidents (id,signature,project_id,title,detail,severity,state,hypothesis,occurrences,proposal,created_at,updated_at) VALUES
+      ('ERR-001','p-1:tests-testes','p-1','t','d','high','triage','',1,'{"name":"Zero","rule":"Testar zero","state":"approved","reason":"ok"}',1,2), ('ERR-002','manual:-:x',NULL,'t','d','low','triage','',1,'{"name":"N","rule":"R","state":"draft","reason":""}',1,2);`);
+  const run = db.prepare("INSERT INTO runs (id,project_id,title,objective,criteria,scenario,require_approval,state,uncertain,blocked_reason,snapshot,counters,created_at) VALUES (?,'p-1','t','o','c','success',1,?,?,?,'{}','{}',1)");
+  for (const row of [["R-001", "BLOCKED", 0, "A IA tem 2 perguntas antes de seguir."], ["R-002", "BLOCKED", 0, "Você interrompeu a etapa. O trabalho incompleto foi desfeito."], ["R-003", "BLOCKED", 1, "x"], ["R-004", "BLOCKED", 0, "Testes falharam"], ["R-005", "COMPLETED", 0, null]] as const) run.run(...row);
+  db.exec("PRAGMA user_version=5");
+  db.close();
+  const now = openDatabase(file);
+  assert.equal(now.prepare("SELECT count(*) AS n FROM drafts").get()!.n, 0);
+  assert.deepEqual(now.prepare("SELECT stopped FROM runs ORDER BY id").all().map(r => r.stopped), ["pergunta", "interrompida", "incerta", "falha", null]);
+  assert.deepEqual(now.prepare("SELECT incident_id, project_name, name, text, scope, active FROM rules").all().map(r => ({ ...r })), [{ incident_id: "ERR-001", project_name: "Loja", name: "Zero", text: "Testar zero", scope: "projeto", active: 0 }]);
+  assert.equal(now.prepare("SELECT criteria FROM modules").get()!.criteria, "");
+  now.close();
+  const kept = new DatabaseSync(`${file}.formato-5`, { readOnly: true });
+  assert.deepEqual([kept.prepare("PRAGMA user_version").get()!.user_version, kept.prepare("SELECT count(*) AS n FROM runs").get()!.n], [5, 5]);
+  kept.close();
+}));
+
+test("a file of format 6, already in use without the drafts, gets them and keeps the rest", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "harness-db-")), file = path.join(dir, "seis.sqlite"); let db = openDatabase(file);
+  db.exec(`${WITHOUT_8} INSERT OR REPLACE INTO settings VALUES ('marca','fica'); DROP TABLE drafts; PRAGMA user_version=6`); db.close();
+  db = openDatabase(file); assert.equal(db.prepare("SELECT value FROM settings WHERE key='marca'").get()!.value, "fica"); assert.equal(db.prepare("SELECT count(*) AS n FROM drafts").get()!.n, 0); assert.equal(Number(db.prepare("PRAGMA user_version").get()!.user_version), 9); db.close(); rmSync(dir, { recursive: true, force: true });
+});
+
+test("a file of format 7 gets the conversations and keeps the drafts, with a copy beside it", () => onDisk(file => {
+  let db = openDatabase(file);
+  db.exec(`${WITHOUT_8} INSERT INTO drafts (id, base, body, updated_at) VALUES ('rascunho-1', 0, '{}', 1); PRAGMA user_version=7`); db.close();
+  db = openDatabase(file);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM drafts").get()!.n, 1);
+  db.exec("INSERT INTO chats (id, title, created_at, updated_at) VALUES ('c-1','x',1,1); INSERT INTO chat_messages (chat_id, author, state, body, at) VALUES ('c-1','ia','respondendo','',1)");
+  assert.throws(() => db.exec("INSERT INTO chat_messages (chat_id, author, state, body, at) VALUES ('c-1','ia','respondendo','',1)"), /UNIQUE/, "one answer at a time, held by the file itself");
+  db.exec("DELETE FROM chats"); assert.equal(db.prepare("SELECT count(*) AS n FROM chat_messages").get()!.n, 0);
+  db.close(); assert.ok(existsSync(`${file}.formato-7`));
+}));
+
+test("a file of format 8 gets the connections of other AIs and keeps the conversations, with a copy beside it", () => onDisk(file => {
+  let db = openDatabase(file);
+  db.exec(`${WITHOUT_9} INSERT INTO chats (id, title, created_at, updated_at) VALUES ('c-1','fica',1,1); PRAGMA user_version=8`); db.close();
+  db = openDatabase(file);
+  assert.equal(db.prepare("SELECT title FROM chats").get()!.title, "fica");
+  assert.equal(Number(db.prepare("PRAGMA user_version").get()!.user_version), 9);
+  db.exec("INSERT INTO mcp_keys (id, name, client, hash, created_at) VALUES ('k1','Claude','claude-app','x',1); INSERT INTO mcp_log (key_id, tool, summary, outcome, at) VALUES ('k1','projetos','','ok',1)");
+  assert.deepEqual({ ...db.prepare("SELECT active, may_start, per_hour FROM mcp_keys").get() }, { active: 1, may_start: 0, per_hour: 20 }, "starting is off until the person turns it on");
+  assert.throws(() => db.exec("DELETE FROM mcp_log"), /append-only/); assert.throws(() => db.exec("UPDATE mcp_log SET tool='x'"), /append-only/);
+  db.close(); assert.ok(existsSync(`${file}.formato-8`));
 }));

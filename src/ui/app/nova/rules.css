@@ -1,0 +1,2 @@
+.rule { display: grid; gap: 9px; min-width: 0; } .rule > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .rule > header select { width: auto; max-width: 260px; } .rule > header small { color: var(--muted); } .rule > header > .row { margin-left: auto; } .rule > p { overflow-wrap: anywhere; } .rule.off > .pre { color: var(--muted); }
+.rule-list > .rule + .rule { border-top: 1px solid var(--line); padding-top: 16px; }

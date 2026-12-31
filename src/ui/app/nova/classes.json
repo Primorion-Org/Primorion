@@ -1,0 +1,1429 @@
+{
+  "semPrefixo": [
+    "a-link",
+    "abafador",
+    "about",
+    "about-item",
+    "add",
+    "agent",
+    "ai",
+    "ai-do",
+    "ai-foot",
+    "ai-head",
+    "ai-line",
+    "ai-note",
+    "ai-places",
+    "ai-sign",
+    "ai-table",
+    "ai-who",
+    "ai-why",
+    "ais",
+    "all",
+    "alone",
+    "antena",
+    "arrive",
+    "arrived",
+    "arrived-mark",
+    "arrived-way",
+    "art",
+    "art-draw",
+    "art-one",
+    "art-window",
+    "aside",
+    "ask",
+    "asks",
+    "avatar",
+    "b-in",
+    "b-left",
+    "b-right",
+    "b0",
+    "b1",
+    "b2",
+    "b3",
+    "back",
+    "bad",
+    "badge",
+    "baixo",
+    "balao",
+    "ball",
+    "bar",
+    "bar-end",
+    "bar-line",
+    "bars",
+    "bench",
+    "bench-foot",
+    "bench-top",
+    "big",
+    "big-empty",
+    "big-get",
+    "blink-light",
+    "block",
+    "bloom",
+    "body",
+    "borboleta",
+    "bottom",
+    "box",
+    "box-out",
+    "boxed",
+    "brings",
+    "broto",
+    "bubble",
+    "bulb",
+    "bullets",
+    "bushes",
+    "by",
+    "c-comment",
+    "c-keyword",
+    "c-name",
+    "c-number",
+    "c-string",
+    "called",
+    "callout",
+    "card",
+    "card-head",
+    "cards",
+    "changed",
+    "changes",
+    "check",
+    "checks",
+    "chills",
+    "chimney",
+    "chips",
+    "choice",
+    "chosen",
+    "cima",
+    "closing",
+    "cloud",
+    "code",
+    "colour-field",
+    "colour-fields",
+    "columns",
+    "command",
+    "commands",
+    "composer",
+    "computer",
+    "controls",
+    "coracao",
+    "count",
+    "counts",
+    "cruises",
+    "cursor",
+    "dances",
+    "danger",
+    "danger-zone",
+    "dark",
+    "dash",
+    "decision",
+    "deep",
+    "del",
+    "deleted",
+    "desk-menu",
+    "detour",
+    "diff",
+    "dim",
+    "direita",
+    "distros",
+    "doc-body",
+    "doced",
+    "docs",
+    "does",
+    "doing",
+    "doing-do",
+    "doing-more",
+    "doing-top",
+    "done",
+    "done-mark",
+    "dot",
+    "dots",
+    "draft",
+    "drawer",
+    "drifts",
+    "drop-here",
+    "drops",
+    "dry",
+    "e-brilho",
+    "e-coracoes",
+    "e-estrelas",
+    "e-folhagem",
+    "e-ondinhas",
+    "e-perolas",
+    "e-renda",
+    "e-serpentina",
+    "e-trilha",
+    "edged",
+    "editado",
+    "edited",
+    "editor",
+    "editor-text",
+    "empty",
+    "empty-art",
+    "end",
+    "esquerda",
+    "everywhere",
+    "eye",
+    "eyes",
+    "f1",
+    "f2",
+    "fact",
+    "facts",
+    "facts-row",
+    "failure",
+    "faint",
+    "fall",
+    "falls",
+    "family-mark",
+    "faq",
+    "far",
+    "fb",
+    "feature-box",
+    "feature-kept",
+    "feature-label",
+    "feature-line",
+    "feature-more",
+    "feature-options",
+    "feature-ready",
+    "feature-sent",
+    "feature-side",
+    "feature-start",
+    "feature-test",
+    "feature-tries",
+    "feature-where",
+    "features",
+    "field",
+    "file",
+    "file-body",
+    "file-name",
+    "file-tools",
+    "file-wait",
+    "files",
+    "files-side",
+    "fill",
+    "firework",
+    "fixed",
+    "flag",
+    "flake",
+    "flame",
+    "flame-t",
+    "floats",
+    "flores",
+    "flow-card",
+    "flow-item",
+    "flow-open",
+    "flow-shelf",
+    "flutters",
+    "foguete",
+    "fold",
+    "fold-head",
+    "folded",
+    "folder",
+    "folder-pick",
+    "foot",
+    "form2",
+    "form3",
+    "forward",
+    "found",
+    "friend",
+    "from-picture",
+    "front",
+    "front-art",
+    "front-card",
+    "front-family",
+    "front-get",
+    "front-icon",
+    "front-in",
+    "front-see",
+    "front-text",
+    "full",
+    "get",
+    "ghost",
+    "glow",
+    "glows",
+    "go",
+    "goes",
+    "going",
+    "going-now",
+    "going-on",
+    "gold",
+    "gorro",
+    "grass",
+    "grid",
+    "ground",
+    "grow",
+    "h1",
+    "h2",
+    "halo",
+    "halves",
+    "hangs",
+    "has",
+    "have",
+    "head",
+    "head-icon",
+    "head-text",
+    "held-arrow",
+    "held-mark",
+    "held-says",
+    "held-way",
+    "help",
+    "help-icon",
+    "help-questions",
+    "help-steps",
+    "help-where",
+    "help-words",
+    "here",
+    "hero",
+    "hint",
+    "home",
+    "hops",
+    "hot",
+    "house",
+    "hull",
+    "human",
+    "hush",
+    "i-about",
+    "i-body",
+    "i-brand",
+    "i-face",
+    "i-line",
+    "i-middle",
+    "i-parts",
+    "i-read",
+    "i-text",
+    "ico",
+    "icon",
+    "in",
+    "info",
+    "inside",
+    "installer",
+    "is-asks",
+    "is-bad",
+    "is-done",
+    "is-going",
+    "is-new",
+    "is-now",
+    "is-ok",
+    "is-wait",
+    "item",
+    "item-back",
+    "item-cover",
+    "item-do",
+    "item-icon",
+    "item-page",
+    "item-rows",
+    "item-safe",
+    "item-top",
+    "items",
+    "k-agent",
+    "k-approval",
+    "k-end",
+    "k-finish",
+    "k-flow",
+    "k-mcp",
+    "k-skill",
+    "k-stop",
+    "k-test",
+    "k-theme",
+    "k-you",
+    "kept",
+    "kind",
+    "kit",
+    "kit-cols",
+    "kit-does",
+    "kit-grid",
+    "kit-head",
+    "kit-more",
+    "kit-where",
+    "kit-why",
+    "kit-work",
+    "l1",
+    "l2",
+    "l3",
+    "l4",
+    "lack-go",
+    "lacks",
+    "lamp",
+    "lamp-n",
+    "large",
+    "last",
+    "lead",
+    "leaf",
+    "leans",
+    "leave",
+    "leaving",
+    "legal",
+    "level",
+    "lid",
+    "light",
+    "lights",
+    "limb",
+    "limit",
+    "line",
+    "line-do",
+    "line-open",
+    "line-tags",
+    "line-theme",
+    "line-top",
+    "lines",
+    "link",
+    "lit",
+    "log",
+    "look",
+    "look-also",
+    "look-around",
+    "look-mark",
+    "look-wide",
+    "lua",
+    "m-approval",
+    "m-finish",
+    "m-pause",
+    "m-retry",
+    "m-view",
+    "main-side",
+    "maker",
+    "maker-see",
+    "maker-side",
+    "mar",
+    "mark",
+    "markdown",
+    "mcp",
+    "mcp-command",
+    "mcp-connect",
+    "mcp-does",
+    "mcp-field",
+    "mcp-form",
+    "mcp-going",
+    "mcp-leave",
+    "mcp-line",
+    "mcp-needs",
+    "mcp-result",
+    "mcp-safe",
+    "mcp-tech",
+    "mcp-tools",
+    "mcp-top",
+    "mcps",
+    "md-1",
+    "md-2",
+    "md-3",
+    "md-link",
+    "menu",
+    "metal",
+    "meter",
+    "mid",
+    "mine",
+    "mine-card",
+    "mine-from",
+    "mine-line",
+    "mine-more",
+    "mini",
+    "minute",
+    "modal-layer",
+    "mode-look",
+    "modes",
+    "more",
+    "more-part",
+    "moves",
+    "muted",
+    "n",
+    "native",
+    "near",
+    "new",
+    "new-run",
+    "news",
+    "news-filter",
+    "news-group",
+    "news-icon",
+    "news-list",
+    "news-page",
+    "next",
+    "night",
+    "node",
+    "none",
+    "notes",
+    "notice",
+    "nova",
+    "now",
+    "numbers",
+    "off",
+    "offer",
+    "offer-lines",
+    "offer-open",
+    "offer-page",
+    "offer-side",
+    "oficial",
+    "ok",
+    "on",
+    "on-cover",
+    "on-pine",
+    "ondas",
+    "one-line",
+    "open",
+    "open-in",
+    "opening",
+    "opens",
+    "order",
+    "orelhas",
+    "others",
+    "output",
+    "pace",
+    "page",
+    "page-head",
+    "pair",
+    "pair-grid",
+    "palco",
+    "pale",
+    "pane",
+    "panel",
+    "panel-empty",
+    "paper",
+    "part",
+    "part-body",
+    "part-head",
+    "party",
+    "party-hat",
+    "past",
+    "path",
+    "path-line",
+    "path-steps",
+    "phases",
+    "phone",
+    "pick",
+    "pick-art",
+    "pick-do",
+    "pick-it",
+    "picked",
+    "picker",
+    "picks",
+    "picture",
+    "piece-tile",
+    "pieces",
+    "pieces-all",
+    "pill",
+    "pills",
+    "pine",
+    "place",
+    "place-mark",
+    "places",
+    "plain",
+    "plain-get",
+    "planeta",
+    "planetas",
+    "point",
+    "pre",
+    "preview",
+    "primary",
+    "progress",
+    "project",
+    "project-form",
+    "project-grid",
+    "project-page",
+    "properties",
+    "proprio",
+    "pulled",
+    "pulling",
+    "pulse",
+    "questions",
+    "quiet",
+    "reading",
+    "receiving",
+    "ref",
+    "release",
+    "remind",
+    "repos",
+    "resting",
+    "review",
+    "review-top",
+    "right",
+    "ring",
+    "robot",
+    "roof",
+    "rosa",
+    "rosas",
+    "row",
+    "row-art",
+    "rows",
+    "rule",
+    "rule-list",
+    "run-card",
+    "run-cards",
+    "run-head",
+    "run-open",
+    "run-page",
+    "run-side",
+    "runs-table",
+    "s",
+    "s-ask",
+    "s-cards",
+    "s-hero",
+    "s-logo",
+    "s-menu",
+    "s-name",
+    "s-page",
+    "s-title",
+    "safe",
+    "said",
+    "sample",
+    "sand",
+    "santa-hat",
+    "save-state",
+    "scroll",
+    "seal",
+    "seal-help",
+    "search",
+    "search-work",
+    "secondary",
+    "seen",
+    "seg",
+    "settings",
+    "settings-title",
+    "setup",
+    "setup-card",
+    "setup-list",
+    "setup-logo",
+    "setup-look",
+    "setup-page",
+    "shade",
+    "shelf",
+    "shell",
+    "shell-line",
+    "shore",
+    "short",
+    "side",
+    "side-has",
+    "side-main",
+    "side-mark",
+    "side-picks",
+    "side-room",
+    "side-scene",
+    "sides",
+    "sign",
+    "sips",
+    "sizes",
+    "skeleton",
+    "skip",
+    "slim",
+    "small-tools",
+    "smoke",
+    "snow",
+    "snow-card",
+    "snowcap",
+    "snowman",
+    "snowmen",
+    "spacer",
+    "sparkler",
+    "sparks",
+    "spinner",
+    "split",
+    "spots",
+    "sr",
+    "stack",
+    "stage",
+    "star",
+    "stat",
+    "stats",
+    "steam",
+    "stem",
+    "step-dot",
+    "step-line",
+    "step-lines",
+    "steps",
+    "steps-nav",
+    "stops",
+    "store-row",
+    "studio-head",
+    "studio-tabs",
+    "sub",
+    "suggest",
+    "suggested",
+    "swatches",
+    "sways",
+    "swims",
+    "switch",
+    "switches",
+    "symbol",
+    "system",
+    "t",
+    "t-bad",
+    "t-info",
+    "t-line",
+    "t-ok",
+    "t-warn",
+    "t0",
+    "t1",
+    "t2",
+    "t3",
+    "t4",
+    "t5",
+    "tabs",
+    "tag",
+    "talk",
+    "talk-row",
+    "talk2",
+    "talks",
+    "target",
+    "task",
+    "theme-pick",
+    "theme-picks",
+    "thread",
+    "three",
+    "tiara",
+    "tight",
+    "tight-start",
+    "tile",
+    "tiled",
+    "tiles",
+    "time-art",
+    "times",
+    "tinted",
+    "title-bar",
+    "toast",
+    "toast-copy",
+    "told",
+    "told-day",
+    "tool",
+    "toolbar",
+    "tools",
+    "top-bar",
+    "topper",
+    "totals",
+    "touched",
+    "tray",
+    "tree",
+    "trial-bar",
+    "trio",
+    "trunk",
+    "two",
+    "two-line",
+    "types",
+    "under",
+    "unseen",
+    "used-in",
+    "validation",
+    "varinha",
+    "verdict",
+    "view-menu",
+    "view-switch",
+    "w1",
+    "w2",
+    "w3",
+    "wait",
+    "wall",
+    "warn",
+    "wave",
+    "wave-line",
+    "waves",
+    "waves-left",
+    "way",
+    "way-bar",
+    "wear-fine",
+    "wear-groups",
+    "wear-own",
+    "wear-picks",
+    "wear-row",
+    "wear-slots",
+    "weed",
+    "where",
+    "who",
+    "whole",
+    "wide",
+    "wide-card",
+    "window",
+    "wing",
+    "wing-l",
+    "wing-r",
+    "with-action",
+    "with-crowd",
+    "with-icon",
+    "with-parts",
+    "within",
+    "words",
+    "worn",
+    "worn-floor",
+    "worn-line",
+    "worn-scene",
+    "worn-smoke",
+    "wrong",
+    "zone-line",
+    "zone-warn",
+    "zoom"
+  ],
+  "emDoisArquivos": {
+    "about": [
+      "app.css",
+      "nova/nova.css",
+      "nova/studio.css"
+    ],
+    "art": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "ask": [
+      "nova/motion.css",
+      "nova/nova.css"
+    ],
+    "bad": [
+      "app.css",
+      "nova/desk.css",
+      "nova/mcp-connect.css",
+      "nova/nova.css",
+      "nova/setup.css",
+      "nova/tray.css"
+    ],
+    "badge": [
+      "app.css",
+      "nova/computer.css",
+      "nova/nova.css",
+      "nova/season.css"
+    ],
+    "bench": [
+      "nova/nova.css",
+      "nova/studio.css"
+    ],
+    "big": [
+      "nova/motion.css",
+      "nova/nova.css"
+    ],
+    "body": [
+      "app.css",
+      "nova/newyear.css",
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "bullets": [
+      "app.css",
+      "nova/store.css"
+    ],
+    "card": [
+      "app.css",
+      "nova/computer.css",
+      "nova/feature.css",
+      "nova/help.css",
+      "nova/motion.css",
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "card-head": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "cards": [
+      "app.css",
+      "nova/studio.css"
+    ],
+    "check": [
+      "app.css",
+      "nova/store.css"
+    ],
+    "code": [
+      "app.css",
+      "nova/desk.css"
+    ],
+    "command": [
+      "app.css",
+      "nova/desk.css"
+    ],
+    "conta-stage": [
+      "nova/contas.css",
+      "nova/pedido-vivo.css"
+    ],
+    "danger": [
+      "app.css",
+      "nova/motion.css"
+    ],
+    "dark": [
+      "nova/nova.css",
+      "nova/setup.css"
+    ],
+    "decision": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "doc-body": [
+      "app.css",
+      "nova/desk.css"
+    ],
+    "done-mark": [
+      "nova/activities.css",
+      "nova/computer.css",
+      "nova/motion.css",
+      "nova/setup.css"
+    ],
+    "dots": [
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "empty": [
+      "app.css",
+      "nova/nova.css",
+      "nova/store.css",
+      "nova/studio.css"
+    ],
+    "facts": [
+      "app.css",
+      "nova/desk.css",
+      "nova/nova.css"
+    ],
+    "fb-blank": [
+      "nova/board/board.css",
+      "nova/flows.css"
+    ],
+    "fb-canvas": [
+      "nova/board/board.css",
+      "nova/flows.css"
+    ],
+    "fold-head": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "foot": [
+      "app.css",
+      "nova/setup.css"
+    ],
+    "friend": [
+      "nova/newyear.css",
+      "nova/wear.css"
+    ],
+    "front": [
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "front-art": [
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "front-icon": [
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "front-in": [
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "full": [
+      "app.css",
+      "nova/board/board.css",
+      "nova/mold.css"
+    ],
+    "ghost": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "glow": [
+      "nova/newyear.css",
+      "nova/season.css"
+    ],
+    "go": [
+      "nova/help.css",
+      "nova/ias.css",
+      "nova/nova.css"
+    ],
+    "ground": [
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "grow": [
+      "app.css",
+      "nova/computer.css",
+      "nova/feature.css",
+      "nova/nova.css",
+      "nova/studio.css"
+    ],
+    "has": [
+      "nova/computer.css",
+      "nova/store.css"
+    ],
+    "have": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "head": [
+      "app.css",
+      "nova/season.css"
+    ],
+    "hero": [
+      "nova/newyear.css",
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "hint": [
+      "nova/feature.css",
+      "nova/nova.css"
+    ],
+    "ico": [
+      "nova/activities.css",
+      "nova/board/board.css",
+      "nova/computer.css",
+      "nova/feature.css",
+      "nova/folder.css",
+      "nova/head.css",
+      "nova/help.css",
+      "nova/mcp-connect.css",
+      "nova/motion.css",
+      "nova/nova.css",
+      "nova/setup.css",
+      "nova/store.css",
+      "nova/studio.css",
+      "nova/tray.css"
+    ],
+    "icon": [
+      "app.css",
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "in": [
+      "nova/computer.css",
+      "nova/store.css"
+    ],
+    "item": [
+      "nova/motion.css",
+      "nova/nova.css"
+    ],
+    "item-top": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "kit": [
+      "nova/nova.css",
+      "nova/setup.css"
+    ],
+    "kit-more": [
+      "nova/motion.css",
+      "nova/setup.css"
+    ],
+    "kit-work": [
+      "nova/motion.css",
+      "nova/setup.css"
+    ],
+    "large": [
+      "app.css",
+      "nova/store.css"
+    ],
+    "lead": [
+      "nova/nova.css",
+      "nova/setup.css"
+    ],
+    "lights": [
+      "nova/newyear.css",
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "limb": [
+      "nova/newyear.css",
+      "nova/wear.css"
+    ],
+    "line": [
+      "app.css",
+      "nova/nova.css",
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "line-do": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "line-open": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "link": [
+      "app.css",
+      "nova/folder.css",
+      "nova/nova.css",
+      "nova/setup.css",
+      "nova/store.css"
+    ],
+    "maker": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "maker-side": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "markdown": [
+      "app.css",
+      "nova/desk.css",
+      "nova/nova.css"
+    ],
+    "mine-more": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "mini": [
+      "nova/motion.css",
+      "nova/nova.css"
+    ],
+    "modal-layer": [
+      "app.css",
+      "nova/motion.css"
+    ],
+    "mold-number": [
+      "nova/head.css",
+      "nova/mold.css"
+    ],
+    "mold-page": [
+      "nova/board/board.css",
+      "nova/mold.css"
+    ],
+    "moves": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "muted": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "none": [
+      "app.css",
+      "nova/activities.css",
+      "nova/nova.css",
+      "nova/wear.css"
+    ],
+    "notice": [
+      "app.css",
+      "nova/desk.css",
+      "nova/feature.css",
+      "nova/motion.css",
+      "nova/studio.css"
+    ],
+    "now": [
+      "nova/nova.css",
+      "nova/setup.css"
+    ],
+    "offer": [
+      "nova/motion.css",
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "offer-lines": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "offer-open": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "ok": [
+      "app.css",
+      "nova/computer.css",
+      "nova/mcp-connect.css",
+      "nova/setup.css"
+    ],
+    "on": [
+      "app.css",
+      "nova/feature.css",
+      "nova/nova.css",
+      "nova/setup.css",
+      "nova/store.css"
+    ],
+    "opening": [
+      "nova/mold.css",
+      "nova/motion.css"
+    ],
+    "part": [
+      "app.css",
+      "nova/computer.css",
+      "nova/nova.css"
+    ],
+    "part-body": [
+      "nova/motion.css",
+      "nova/nova.css"
+    ],
+    "party-hat": [
+      "nova/newyear.css",
+      "nova/wear.css"
+    ],
+    "path": [
+      "app.css",
+      "nova/desk.css"
+    ],
+    "path-steps": [
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "piece-tile": [
+      "nova/nova.css",
+      "nova/store.css",
+      "nova/studio.css"
+    ],
+    "pill": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "pills": [
+      "app.css",
+      "nova/store.css"
+    ],
+    "pre": [
+      "app.css",
+      "nova/desk.css",
+      "nova/rules.css"
+    ],
+    "primary": [
+      "app.css",
+      "nova/board/board.css",
+      "nova/computer.css",
+      "nova/motion.css",
+      "nova/nova.css",
+      "nova/setup.css"
+    ],
+    "progress": [
+      "nova/activities.css",
+      "nova/motion.css"
+    ],
+    "project": [
+      "nova/motion.css",
+      "nova/nova.css"
+    ],
+    "reading": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "remind": [
+      "nova/nova.css",
+      "nova/setup.css"
+    ],
+    "review": [
+      "app.css",
+      "nova/mold.css"
+    ],
+    "row": [
+      "app.css",
+      "nova/feature.css",
+      "nova/head.css",
+      "nova/mcp-connect.css",
+      "nova/nova.css",
+      "nova/rules.css",
+      "nova/setup.css",
+      "nova/studio.css"
+    ],
+    "run-head": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "s-hero": [
+      "nova/newyear.css",
+      "nova/season.css",
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "s-logo": [
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "s-menu": [
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "s-page": [
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "sample": [
+      "nova/nova.css",
+      "nova/store.css",
+      "nova/wear.css"
+    ],
+    "santa-hat": [
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "seal": [
+      "nova/store.css",
+      "nova/studio.css"
+    ],
+    "search": [
+      "nova/nova.css",
+      "nova/studio.css"
+    ],
+    "season-pop": [
+      "nova/activities.css",
+      "nova/pedido.css",
+      "nova/season.css"
+    ],
+    "secondary": [
+      "app.css",
+      "nova/feature.css",
+      "nova/mcp-connect.css",
+      "nova/motion.css",
+      "nova/nova.css",
+      "nova/setup.css",
+      "nova/studio.css"
+    ],
+    "seg": [
+      "nova/nova.css",
+      "nova/season.css",
+      "nova/store.css"
+    ],
+    "setup": [
+      "nova/mold.css",
+      "nova/season.css",
+      "nova/setup.css"
+    ],
+    "setup-page": [
+      "nova/motion.css",
+      "nova/setup.css"
+    ],
+    "shade": [
+      "nova/newyear.css",
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "shelf": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "side-scene": [
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "skeleton": [
+      "nova/motion.css",
+      "nova/studio.css"
+    ],
+    "small-tools": [
+      "nova/nova.css",
+      "nova/studio.css"
+    ],
+    "snow-card": [
+      "nova/newyear.css",
+      "nova/season.css"
+    ],
+    "snowman": [
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "snowmen": [
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "spinner": [
+      "nova/activities.css",
+      "nova/motion.css"
+    ],
+    "split": [
+      "app.css",
+      "nova/computer.css",
+      "nova/nova.css"
+    ],
+    "sr": [
+      "nova/mold.css",
+      "nova/motion.css"
+    ],
+    "stack": [
+      "app.css",
+      "nova/motion.css"
+    ],
+    "stage": [
+      "nova/newyear.css",
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "steps": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "studio-tabs": [
+      "nova/nova.css",
+      "nova/studio.css"
+    ],
+    "sub": [
+      "nova/motion.css",
+      "nova/nova.css"
+    ],
+    "switch": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "symbol": [
+      "nova/nova.css",
+      "nova/store.css",
+      "nova/tray.css"
+    ],
+    "t-bad": [
+      "app.css",
+      "nova/nova.css",
+      "nova/tray.css"
+    ],
+    "t-ok": [
+      "app.css",
+      "nova/studio.css",
+      "nova/tray.css"
+    ],
+    "tabs": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "talk2-box": [
+      "nova/chat.css",
+      "nova/conversa/conversa.css"
+    ],
+    "theme-picks": [
+      "nova/nova.css",
+      "nova/store.css"
+    ],
+    "tile": [
+      "nova/motion.css",
+      "nova/nova.css"
+    ],
+    "tiles": [
+      "nova/motion.css",
+      "nova/nova.css"
+    ],
+    "toast": [
+      "app.css",
+      "nova/desk.css",
+      "nova/feature.css",
+      "nova/motion.css"
+    ],
+    "toolbar": [
+      "nova/nova.css",
+      "nova/studio.css"
+    ],
+    "tools": [
+      "app.css",
+      "nova/folder.css"
+    ],
+    "trial-bar": [
+      "nova/activities.css",
+      "nova/store.css"
+    ],
+    "two": [
+      "nova/setup.css",
+      "nova/wear.css"
+    ],
+    "verdict": [
+      "nova/nova.css",
+      "nova/setup.css"
+    ],
+    "wall": [
+      "nova/season.css",
+      "nova/wear.css"
+    ],
+    "warn": [
+      "app.css",
+      "nova/computer.css",
+      "nova/desk.css",
+      "nova/nova.css",
+      "nova/setup.css"
+    ],
+    "wear-fine": [
+      "nova/nova.css",
+      "nova/wear.css"
+    ],
+    "wear-groups": [
+      "nova/nova.css",
+      "nova/wear.css"
+    ],
+    "wear-picks": [
+      "nova/nova.css",
+      "nova/wear.css"
+    ],
+    "who": [
+      "app.css",
+      "nova/nova.css"
+    ],
+    "wide": [
+      "app.css",
+      "nova/feature.css"
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "primorion",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -18,6 +18,8 @@
     "criar:chave": "node scripts/criar-chave.mjs",
     "publicar": "node scripts/publicar.mjs",
     "montar:programa": "node scripts/montar-programa.mjs",
+    "licencas": "node scripts/licencas.mjs",
+    "guardar:instalador": "node scripts/montagem.mjs",
     "testar": "node scripts/testar.mjs",
     "testar:telas": "playwright test"
   },

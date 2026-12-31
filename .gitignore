@@ -34,3 +34,5 @@ logs/
 /programa/target/
 # A parte pública confere as atualizações e vai dentro do programa. A privada nunca fica aqui.
 !/programa/chave-publica.pem
+
+/programa/instalador/montagem.nsh

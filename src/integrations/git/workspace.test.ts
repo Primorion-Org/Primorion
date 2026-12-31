@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { RunWorkspace } from "./run-workspace.ts";
-import { Workspaces, type Copy } from "./workspace.ts";
+import { initializeRepository, Workspaces, type Copy } from "./workspace.ts";
 
 // Only Git, so these run on every system, Windows included.
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -86,7 +86,7 @@ test("review by Codex 0.19.0, B2: on another branch, even at the same commit, no
     writeFileSync(at("a.txt"), "mudou\n");
     writeFileSync(at("novo.txt"), "novo\n");
     const before = refs(root);
-    for (const attempt of [() => copies.commit(copy, "x"), () => copies.pristine(copy), () => copies.restore(copy), () => copies.rewind(copy, base), () => copies.head(copy)]) await assert.rejects(attempt(), /ramo desta execução/, label);
+    for (const attempt of [() => copies.commit(copy, "x"), () => copies.pristine(copy), () => copies.restore(copy), () => copies.rewind(copy, base), () => copies.head(copy)]) await assert.rejects(attempt(), /ramo deste pedido/, label);
     assert.equal(refs(root), before, `${label}: no branch moved`);
     assert.deepEqual([readFileSync(at("a.txt"), "utf8").trim(), existsSync(at("novo.txt"))], ["mudou", true], `${label}: no file was undone`);
     if (label.includes("link")) git(root, "symbolic-ref", "--delete", "refs/heads/harness/r-001"); else git(copy.folder, "checkout", "-q", "harness/r-001");
@@ -102,7 +102,7 @@ test("review by Codex 0.19.0, B2: with several folders, one out of place holds a
   writeFileSync(path.join(workspace.folder, "api", "a.txt"), "api\n");
   git(path.join(workspace.folder, "tela"), "checkout", "-q", "-b", "outro");
   const before = parts.map(p => refs(p.root));
-  for (const attempt of [() => workspace.commit("x"), () => workspace.restore(), () => workspace.pristine()]) await assert.rejects(attempt(), /ramo desta execução/);
+  for (const attempt of [() => workspace.commit("x"), () => workspace.restore(), () => workspace.pristine()]) await assert.rejects(attempt(), /ramo deste pedido/);
   assert.deepEqual(parts.map(p => refs(p.root)), before, "the first folder was not recorded alone");
   assert.equal(readFileSync(path.join(workspace.folder, "api", "a.txt"), "utf8"), "api\n");
   git(path.join(workspace.folder, "tela"), "checkout", "-q", "harness/r-002");
@@ -110,4 +110,21 @@ test("review by Codex 0.19.0, B2: with several folders, one out of place holds a
   await assert.rejects(workspace.commit("x"), /commit de referência/);
   git(path.join(workspace.folder, "guia"), "checkout", "-q", "--detach");
   assert.equal((await workspace.commit("x")).changed, true);
+});
+
+test("what was left out of one run is never told to another working at the same time", async () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "harness-duas-"))), root = path.join(dir, "projeto");
+  try {
+    mkdirSync(root);
+    writeFileSync(path.join(root, "a.md"), "a");
+    await initializeRepository(root);
+    const all = new Workspaces(path.join(dir, "trabalho")), make = async (name: string) => (await RunWorkspace.create(all, name, `harness/${name}`, [{ slug: null, root, write: true }])).workspace, one = await make("um"), two = await make("dois");
+    for (let n = 0; n < 5; n++) {
+      writeFileSync(path.join(one.folder, ".env"), "A=1");
+      writeFileSync(path.join(one.folder, "a.md"), `a${n}`);
+      writeFileSync(path.join(two.folder, "b.md"), `b${n}`);
+      const [mine, other] = await Promise.all([one.commit("um"), new Promise(r => setTimeout(r, n * 3)).then(() => two.commit("dois"))]);
+      assert.deepEqual([mine.discarded.length, other.discarded.length], [1, 0]);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

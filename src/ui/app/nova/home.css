@@ -1,0 +1,139 @@
+/* The Início: the conversation in the whole screen, with the day above the box to write and the list of the conversations at the left. */
+.nova main:has(.inicio-screen)::after { display: none; }
+.nova main:has(.inicio-screen) { padding: 0; overflow: hidden; scrollbar-gutter: auto; display: flex; flex-direction: column; }
+.nova main:has(.inicio-screen) > .notice { flex: none; box-sizing: border-box; width: auto; max-width: none; margin: 12px 16px 0; }
+.nova main > .page:has(> .inicio-screen) { flex: 1 1 0; min-height: 0; width: 100%; max-width: none; margin: 0; display: grid; }
+.inicio-screen { position: relative; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.inicio-main { position: relative; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.inicio-top { flex: none; box-sizing: border-box; height: 52px; display: flex; align-items: center; padding: 0 28px; border-bottom: 1px solid var(--line); }
+.inicio-top b { font: 650 16px Sora, Inter, sans-serif; color: var(--title); }
+.inicio-ways { position: absolute; z-index: 2; top: 9px; left: 16px; display: flex; gap: 8px; }
+.nova .inicio-ways .secondary { min-height: 34px; padding: 0 12px; }
+.inicio-ways small { font-weight: 600; }
+.inicio-scroll { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; display: grid; align-content: safe center; }
+.inicio-in { box-sizing: border-box; width: 100%; max-width: calc(var(--talk-wide) + 24px); margin: 0 auto; padding: 22px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.inicio-in h2, .inicio-side h3 { font: 600 13px Inter, "Segoe UI", sans-serif; letter-spacing: 0; color: var(--muted); }
+.inicio-in section > h2 { margin-bottom: 9px; }
+
+/* The piece of the conversation, without a frame of its own. Before the first words only its box to write is here. */
+.inicio-main > :last-child { min-height: 0; flex: 1 1 0; }
+.inicio-main > :last-child > div { border: 0; border-radius: 0; background: none; }
+.inicio-main > :last-child > div > header { min-height: 52px; padding-left: 28px; }
+.inicio-screen:not(.inicio-sided) > .inicio-main > :last-child > div > header { padding-left: 332px; }
+.inicio-screen:not(.inicio-sided) .inicio-top { padding-left: 190px; }
+.inicio-main form:last-child { border-top: 0; padding-top: 4px; padding-bottom: 12px; }
+.inicio-main form > div:has(> textarea) { border-radius: 14px; padding: 8px; background: var(--card); }
+.inicio-main form > div > textarea { min-height: 40px; font-size: 15px; }
+.inicio-day > .inicio-main > :last-child { flex: none; height: auto; anchor-name: --inicio-write; }
+.inicio-day > .inicio-main > :last-child > div { height: auto; grid-template: "write" auto / minmax(0, 1fr); }
+.inicio-day > .inicio-main > :last-child > div > :is(header, div) { display: none; }
+.inicio-day > .inicio-main > :last-child:not(:has(form)) { min-height: 142px; }
+.inicio-day.inicio-choosing form > :is([role="status"], [role="group"]) { display: none; }
+
+/* What waits, and every other list of the day. One dark piece in the screen. */
+.inicio-card { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.inicio-night { padding: 18px 22px; background: var(--night); color: #fff; }
+.inicio-night small { color: var(--on-night); font-size: 13px; }
+.nova .inicio-night h1 { margin-top: 2px; color: #fff; font: 700 23px/1.3 Sora, Inter, sans-serif; text-wrap: balance; }
+.inicio-night p { max-width: 66ch; margin-top: 6px; color: var(--on-night); line-height: 1.5; }
+.inicio-in .inicio-title { margin: 0; padding: 14px 18px 4px; }
+.inicio-rows { list-style: none; margin: 0; padding: 0; }
+.inicio-rows > li { display: flex; align-items: center; gap: 12px; padding: 12px 18px; }
+.inicio-rows > li + li, .inicio-night + .inicio-rows { border-top: 1px solid var(--line); }
+.inicio-rows > li > div { flex: 1; min-width: 0; display: grid; gap: 1px; justify-items: start; }
+.inicio-rows b { color: var(--title); font-size: 14.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.inicio-rows small { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.inicio-rows em { margin-top: 5px; padding: 2px 9px; border-radius: 10px; background: var(--idle-bg); color: var(--idle); font: 600 12px/18px Inter, "Segoe UI", sans-serif; }
+.inicio-rows .inicio-good { background: var(--ok-bg); color: var(--ok); }
+.inicio-rows > li > span:last-child { flex: none; display: flex; flex-wrap: wrap; gap: 8px; }
+.inicio-rows button { min-height: 34px; }
+.inicio-choices > li { align-items: flex-start; }
+.inicio-choices > li > span:last-child { align-self: center; }
+.inicio-icon { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; background: var(--idle-bg); color: var(--muted); }
+.inicio-door { width: 34px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
+.inicio-door:hover { background: var(--soft); border-color: var(--edge); }
+.inicio-door .ico, .inicio-rows .secondary .ico { width: 16px; height: 16px; }
+.inicio-rest { display: flex; gap: 8px; padding: 10px 18px 12px; border-top: 1px solid var(--line); }
+.inicio-more { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 13.5px; }
+.inicio-more p { flex: 1 1 260px; line-height: 1.45; }
+.inicio-way { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.inicio-way li { display: grid; align-content: start; gap: 3px; padding: 15px 16px; }
+.inicio-way li + li { border-left: 1px solid var(--line); }
+.inicio-way b { margin-top: 6px; color: var(--title); }
+.inicio-way small { line-height: 1.4; }
+.inicio-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.inicio-chips button { max-width: 100%; min-height: 36px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font-size: 13.5px; font-weight: 500; }
+.inicio-chips button:hover { border-color: var(--brand); background: var(--soft); }
+.inicio-chips span:last-child { overflow: hidden; max-width: 210px; text-overflow: ellipsis; white-space: nowrap; }
+.inicio-chips .mark { width: 22px; height: 22px; border-radius: 6px; font-size: 8.5px; }
+.inicio-chips .ico { width: 16px; height: 16px; color: var(--muted); }
+@media (max-height: 939px) { .inicio-since { display: none; } }
+
+/* The list at the left. */
+.inicio-side { box-sizing: border-box; min-height: 0; overflow: auto; padding: 0 14px 14px; border-right: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
+.inicio-side > * { flex: none; }
+.inicio-side header { height: 51px; display: flex; align-items: center; justify-content: space-between; padding-left: 6px; }
+.inicio-side header h2 { font-size: 16px; }
+.inicio-side header button { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); }
+.inicio-side header button:hover { background: var(--idle-bg); color: var(--ink); }
+.inicio-side h3 { padding: 8px 6px 0; font-size: 12.5px; }
+.inicio-side > p { padding: 0 6px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.nova .inicio-side .secondary { min-height: 34px; padding: 0 10px; }
+.inicio-side nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.inicio-talk { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 9px; text-align: left; }
+.inicio-talk:hover { background: var(--idle-bg); }
+.inicio-talk[aria-current] { background: var(--select); }
+.inicio-talk > span:last-child { flex: 1; min-width: 0; display: grid; }
+.inicio-talk :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inicio-talk b { font-weight: 500; color: var(--title); }
+.inicio-talk :is(.mark, .inicio-icon) { width: 26px; height: 26px; border-radius: 7px; font-size: 10px; }
+.inicio-talk .ico { width: 15px; height: 15px; }
+.inicio-talk .spinner { width: 11px; height: 11px; vertical-align: -1px; }
+.inicio-going { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.inicio-going > div { display: flex; align-items: center; gap: 10px; }
+.inicio-going p { flex: 1; min-width: 0; display: grid; }
+.inicio-going p > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inicio-going .mark { width: 26px; height: 26px; border-radius: 7px; font-size: 10px; }
+.inicio-going > span { width: 100%; }
+.inicio-going footer { display: flex; gap: 8px; }
+.inicio-going footer .secondary:last-child { color: var(--bad); }
+.inicio-going .ico { width: 15px; height: 15px; }
+@media (min-width: 1200px) { .inicio-sided { grid-template-columns: 296px minmax(0, 1fr); } }
+@media (min-width: 1700px) { .inicio-sided { grid-template-columns: 340px minmax(0, 1fr); } }
+/* Without room for the two, the list comes over the conversation, and leaves with a choice. */
+.inicio-veil { position: absolute; inset: 0; z-index: 2; background: rgb(0 0 0 / .32); }
+@media (max-width: 1199px) { .inicio-side { animation: inicio-come .16s ease-out; position: absolute; inset: 0 auto 0 0; z-index: 3; width: min(320px, 100%); background: var(--bg); box-shadow: 18px 0 40px rgb(8 14 30 / .16); } }
+@keyframes inicio-come { from { transform: translateX(-24px); opacity: 0; } }
+:root[data-still] .inicio-side { animation: none; }
+@media (prefers-reduced-motion: reduce) { .inicio-side { animation: none; } }
+@media (max-width: 760px) {
+  .inicio-main > :last-child > div > header { padding-left: 14px; }
+  .inicio-in { padding: 14px 6px; gap: 18px; }
+  .inicio-night { padding: 15px 16px; }
+  .inicio-rows > li { flex-wrap: wrap; padding: 12px 14px; }
+  .inicio-rows > li > div { flex-basis: calc(100% - 60px); }
+  .inicio-rows > li > span:last-child:not(:first-child) { flex: 1 1 calc(100% - 46px); margin-left: 46px; }
+  .inicio-way { grid-template-columns: 1fr 1fr; }
+  .inicio-way li:nth-child(3) { border-left: 0; }
+  .inicio-way li:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .nova .inicio-ways .secondary { padding: 0 9px; }
+  .inicio-screen:not(.inicio-sided) > .inicio-main > :last-child > div > header { padding: 52px 12px 6px 14px; }
+}
+/* The scene of the theme is the floor of the window, in every screen: as wide as the window, so that folding the menu or opening the conversations does not stretch it. */
+.season-first > :is(.snowmen, .party) { inset: auto 0 0 auto; width: 100vw; box-sizing: border-box; padding-inline: 290px 50px; justify-content: flex-start; gap: 5vw; }
+/* Two at each side: the middle is where one writes. */
+.season-first > :is(.snowmen, .party) > :nth-child(3) { margin-right: auto; }
+/* Without room at the right for two, one stays: the other would be behind the writing box. */
+@media (max-width: 2300px) { .season-first > :is(.snowmen, .party) > :nth-child(4) { visibility: hidden; } }
+:root[data-width="full"] .season-first:has(.inicio-screen) > :is(.snowmen, .party) > :nth-child(4) { visibility: hidden; }
+@media (min-width: 1200px) { .inicio-side { background: none; } }
+@media (max-height: 930px) { .season-first :is(.snowman, .friend) { visibility: hidden; } }
+
+/* In a wide window, the open conversation is a sheet of its own: its sides, its bar and its button of going down are the ones of the conversation, and not of the screen. */
+@media (min-width: 1500px) {
+  .inicio-screen:not(.inicio-day) > .inicio-main > :last-child > div { max-width: calc(var(--talk-wide) + 360px); margin-inline: auto; border-inline: 1px solid var(--line); background: var(--card); }
+  .inicio-screen:not(.inicio-day, .inicio-sided) > .inicio-main > :last-child > div > header { padding-left: 28px; }
+}
+
+/* What the theme puts over the board of the day needs to pass its edge, and the corners stay round. */
+:is(.snow-card, .edged) .inicio-card:has(> .inicio-night) { overflow: visible; } :is(.snow-card, .edged) .inicio-night { border-radius: 13px 13px 0 0; }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseTheme } from "./registry.ts";
 import { THEMES, themesOf } from "./themes.ts";
-import { parseWear, SLOTS, WARDROBE, wearNames } from "./wear.ts";
+import { miniOf, parseWear, SLOTS, WARDROBE, wearNames } from "./wear.ts";
 
 test("enfeites do tema: só entram os que o Primorion desenha, com cor válida, e o que é estranho é deixado de lado", () => {
   const wear = parseWear({ air: { piece: "chuva", colour: "#ABCDEF", much: 3, pace: 9, still: true, script: "x" }, logo: { piece: "constructor" }, card: { piece: "brilho", still: true, colour: "url(x)" }, crowd: { piece: "bonecos", colour: "#112233" }, outro: { piece: "neve" }, side: "mar" });
@@ -19,4 +19,16 @@ test("um tema da Loja instalado antes ganha o que a versão nova traz, e um muda
   const { wear: _, ...old } = THEMES["noite-calma"], themes = (from: string) => ({ themes: JSON.stringify([{ id: "a", from, body: old }]) });
   assert.deepEqual(themesOf(themes("loja:tema-noite-calma"))[0]!.body, THEMES["noite-calma"]);
   assert.deepEqual([themesOf(themes(""))[0]!.body, themesOf(themes("loja:tema-constructor"))[0]!.body], [old, old]);
+});
+test("menu recolhido: todo tema da Loja tem o seu, um diferente do outro, e os que são só cores ficam quietos", () => {
+  const all = Object.values(THEMES).map(t => miniOf(t.wear)!); assert.ok(all.every(Boolean)); assert.equal(new Set(all.map(m => m.piece)).size, all.length);
+  assert.deepEqual([THEMES.cafe, THEMES.grafite, THEMES["alto-contraste"], THEMES.fada].map(t => miniOf(t.wear)!.still), [true, true, true, false]);
+});
+test("menu recolhido: tema sem essa parte usa o primeiro da paisagem, com as cores dela; “Nenhum” é uma escolha; e sem paisagem não há ninguém", () => {
+  for (const id of Object.keys(WARDROBE.side.pieces)) assert.ok(WARDROBE.mini.pieces[miniOf(parseWear({ side: { piece: id } }))!.piece], id);
+  const side = { piece: "castelo", colour: "#112233", still: true };
+  assert.deepEqual(miniOf(parseWear({ side })), { piece: "dragao", colour: "#112233", still: true, much: 2, pace: 2 });
+  assert.equal(miniOf(parseWear({ side: { ...side, piece: "vila" } }))!.colour, "", "o boneco de neve não muda de cor");
+  const none = parseWear({ side, mini: { piece: "nenhum" } }); assert.deepEqual([none.mini?.piece, miniOf(none), wearNames(none)], ["nenhum", undefined, ["Paisagem do menu: Castelo"]]);
+  assert.deepEqual([miniOf(parseWear({ side, mini: { piece: "robo" } }))!.piece, miniOf(parseWear({ side, mini: { piece: "de-uma-versao-futura" } }))!.piece, miniOf(undefined), miniOf(parseWear({ air: { piece: "chuva" } }))], ["robo", "dragao", undefined, undefined]);
 });

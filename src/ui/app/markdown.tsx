@@ -1,61 +1,54 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import { paint } from "./code.ts";
+import { blockAt, FENCE, INLINE, ITEM, propertiesEnd, TITLE } from "./markdown-blocks.ts";
 
 /** What a link to another document does. Null when it leads nowhere from here. */
 export type OpenDocument = (target: string) => (() => void) | null;
-type Options = Readonly<{ open?: OpenDocument | undefined; changed?: ReadonlySet<number> | undefined }>;
-const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-const SPECIAL = /^(#{1,6}\s|\s*([-*+]|\d+[.)])\s|\s*(```|~~~)|>|\s*\|.*\|\s*$|\s*([-*_]\s*){3,}$)/;
-const NOTES: Record<string, readonly [string, string]> = { note: ["Nota", "info"], info: ["Informação", "info"], tip: ["Dica", "ok"], success: ["Certo", "ok"], important: ["Importante", "warn"], warning: ["Atenção", "warn"], caution: ["Cuidado", "bad"], danger: ["Perigo", "bad"], question: ["Pergunta", "info"], todo: ["A fazer", "info"] };
+type Options = Readonly<{ open?: OpenDocument | undefined; changed?: ReadonlySet<number> | undefined; /** Each block says from which lines of the text it came, counted from 0. */ mark?: boolean | undefined }>;
+export const NOTES: Record<string, readonly [string, string]> = { note: ["Nota", "info"], info: ["Informação", "info"], tip: ["Dica", "ok"], success: ["Certo", "ok"], important: ["Importante", "warn"], warning: ["Atenção", "warn"], caution: ["Cuidado", "bad"], danger: ["Perigo", "bad"], question: ["Pergunta", "info"], todo: ["A fazer", "info"] };
 
 /** Document as a page. `changed` holds the numbers of the lines to point out, counted from 1. */
-export function Markdown({ text, open, changed }: { text: string } & Options) {
+export function Markdown({ text, open, changed, mark }: { text: string } & Options) {
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
-  const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
-  const properties = lines.slice(1, Math.max(end, 1)).flatMap(l => { const m = /^([\w-]+):\s*(.+)$/.exec(l); return m && m[1] !== "title" ? [[m[1]!, m[2]!.replace(/^["']|["']$/g, "")] as const] : []; });
+  const end = propertiesEnd(lines);
+  const properties = lines.slice(1, Math.max(end - 1, 1)).flatMap(l => { const m = /^([\w-]+):\s*(.+)$/.exec(l); return m && m[1] !== "title" ? [[m[1]!, m[2]!.replace(/^["']|["']$/g, "")] as const] : []; });
   return <div className="markdown">
     {!!properties.length && <dl className="properties">{properties.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{/^\[.*\]$/.test(value) ? value.slice(1, -1).split(",").map(v => <span className="tag" key={v}>{v.trim()}</span>) : value}</dd></div>)}</dl>}
-    {blocks(lines, end + 1, { open, changed })}</div>;
+    {blocks(lines, end, { open, changed, mark })}</div>;
+}
+/** The names that people write after the three marks, and the one that the colours know. */
+export const ALSO: Readonly<Record<string, string>> = { csharp: "cs", "c#": "cs", typescript: "ts", javascript: "js", python: "py", bash: "sh", shell: "sh", powershell: "ps1", postgres: "sql", postgresql: "sql", mysql: "sql", tsql: "sql", yml: "yaml", golang: "go", rust: "rs", kotlin: "kt" };
+function Code({ language, text }: { language: string; text: string }) {
+  const known = language.toLowerCase(), as = `x.${ALSO[known] ?? known}`;
+  return <pre>{language && <span className="doced-language" aria-hidden="true">{language}</span>}<code>{language ? text.split("\n").map((line, i) => <Fragment key={i}>{i > 0 && "\n"}{paint(as, line).map((t, n) => t.kind ? <span key={n} className={`c-${t.kind}`}>{t.text}</span> : t.text)}</Fragment>) : text}</code></pre>;
 }
 function blocks(lines: readonly string[], first: number, options: Options): ReactNode[] {
   const out: ReactNode[] = [];
-  let hidden = false;
   for (let i = first; i < lines.length;) {
-    const line = lines[i]!, start = i;
-    let block: ReactNode = null;
-    const heading = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line), fence = /^\s*(```|~~~)\s*(\w*)/.exec(line);
-    if (hidden || /^\s*<!--/.test(line)) { hidden = !line.includes("-->"); i++; continue; }
-    if (fence) {
-      const code: string[] = [];
-      for (i++; i < lines.length && !lines[i]!.trim().startsWith(fence[1]!); i++) code.push(lines[i]!);
-      i++;
-      block = <pre><code>{code.join("\n")}</code></pre>;
-    } else if (heading) {
-      const Tag = `h${Math.min(heading[1]!.length + 2, 6)}` as "h3";
-      block = <Tag className={`md-${heading[1]!.length}`}>{inline(heading[2]!, options)}</Tag>; i++;
-    } else if (/^\s*([-*_]\s*){3,}$/.test(line)) { block = <hr />; i++;
-    } else if (/^\s*\|.*\|\s*$/.test(line)) {
-      const rows: string[][] = [];
-      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!); i++) rows.push(lines[i]!.trim().slice(1, -1).split(/(?<!\\)\|/).map(c => c.trim().replaceAll("\\|", "|")));
-      const [head, ...rest] = rows;
+    const start = i, line = lines[start]!, { kind, end } = blockAt(lines, start);
+    i = end;
+    if (kind === "hidden" || kind === "blank") continue;
+    let block: ReactNode;
+    if (kind === "code") {
+      const fence = FENCE.exec(line)!, closed = end - 1 > start && lines[end - 1]!.trim().startsWith(fence[1]!);
+      block = <Code language={fence[2]!} text={lines.slice(start + 1, closed ? end - 1 : end).join("\n")} />;
+    } else if (kind === "title") {
+      const heading = TITLE.exec(line)!, Tag = `h${Math.min(heading[1]!.length + 2, 6)}` as "h3";
+      block = <Tag className={`md-${heading[1]!.length}`}>{inline(heading[2]!, options)}</Tag>;
+    } else if (kind === "rule") block = <hr />;
+    else if (kind === "table") {
+      const [head, ...rest] = lines.slice(start, end).map(row => row.trim().slice(1, -1).split(/(?<!\\)\|/).map(c => c.trim().replaceAll("\\|", "|")));
       block = <div className="scroll"><table><thead><tr>{head!.map((c, n) => <th key={n}>{inline(c, options)}</th>)}</tr></thead>
         <tbody>{rest.filter(r => !r.every(c => /^:?-+:?$/.test(c))).map((r, n) => <tr key={n}>{r.map((c, m) => <td key={m}>{inline(c, options)}</td>)}</tr>)}</tbody></table></div>;
-    } else if (ITEM.test(line)) {
-      for (; i < lines.length && lines[i]!.trim() && (ITEM.test(lines[i]!) || /^\s+/.test(lines[i]!)); i++);
-      block = list(lines.slice(start, i), options);
-    } else if (line.startsWith(">")) {
-      const quote: string[] = [];
-      for (; i < lines.length && lines[i]!.startsWith(">"); i++) quote.push(lines[i]!.replace(/^>\s?/, ""));
-      const note = /^\[!(\w+)\][-+]?\s*(.*)$/.exec(quote[0]!);
+    } else if (kind === "list") block = list(lines.slice(start, end), options);
+    else if (kind === "quote") {
+      const quote = lines.slice(start, end).map(l => l.replace(/^>\s?/, "")), note = /^\[!(\w+)\][-+]?\s*(.*)$/.exec(quote[0]!);
       const [label, tone] = note ? NOTES[note[1]!.toLowerCase()] ?? [note[1]!, "info"] : ["", ""];
       block = note ? <div className={`callout ${tone}`}><b>{note[2] || label}</b>{blocks(quote.slice(1), 0, { open: options.open })}</div> : <blockquote>{blocks(quote, 0, { open: options.open })}</blockquote>;
-    } else if (!line.trim()) { i++; continue;
-    } else {
-      for (i++; i < lines.length && lines[i]!.trim() && !SPECIAL.test(lines[i]!); i++);
-      block = <p>{inline(lines.slice(start, i).join(" "), options)}</p>;
-    }
+    } else block = <p>{inline(lines.slice(start, end).join(" "), options)}</p>;
     let touched = false;
     for (let n = start + 1; n <= i; n++) touched ||= !!options.changed?.has(n);
-    out.push(<div key={start} className={touched ? "touched" : undefined}>{block}</div>);
+    out.push(<div key={start} className={touched ? "touched" : undefined} data-lines={options.mark ? `${start}-${i}` : undefined}>{block}</div>);
   }
   return out;
 }
@@ -76,7 +69,7 @@ function list(lines: readonly string[], options: Options): ReactNode {
   })}</Tag>;
 }
 function inline(text: string, options: Options): ReactNode[] {
-  return text.split(/(`[^`]+`|!?\[\[[^\]]+\]\]|!?\[[^\]]*\]\([^)]*\)|\*\*.+?\*\*|~~.+?~~|==.+?==|(?<![\w*])\*[^*\s](?:[^*]*[^*\s])?\*(?![\w*])|(?<!\w)_[^_\s](?:[^_]*[^_\s])?_(?!\w))/).map((part, i) => {
+  return text.split(INLINE).map((part, i) => {
     if (i % 2 === 0) return part.replace(/<br\s*\/?>/gi, " ").replace(/<\/?[a-z][^>]*>/gi, "");
     if (part.startsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
     const wiki = /^!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/.exec(part), link = /^!?\[([^\]]*)\]\(([^)]*)\)$/.exec(part);

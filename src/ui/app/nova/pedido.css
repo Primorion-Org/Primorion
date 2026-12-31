@@ -1,0 +1,116 @@
+/* The open request and the open project. The colours of how something is come from situacao.css. */
+
+/* --- The page: what is fixed at the foot takes its own place, and only the middle rolls. --- */
+main:has(.ped-foot) { display: flex; flex-direction: column; padding-bottom: 0; }
+main:has(.ped-foot) > * { width: 100%; box-sizing: border-box; flex: none; }
+main:has(.ped-foot)::after { display: none; }
+.nova main > .page:has(> .ped-foot) { flex: 1 0 auto; display: flex; flex-direction: column; }
+.ped-body { flex: 1 0 auto; min-width: 0; padding-bottom: 24px; }
+.nova .page > .mold-tabs + .ped-body { margin-top: 18px; }
+.ped-pane { display: grid; gap: 16px; min-width: 0; } .ped-pane[hidden] { display: none; } .ped-pane > * { min-width: 0; }
+.nova .page > .ped-foot { position: sticky; bottom: 0; z-index: 4; isolation: isolate; display: flex; align-items: center; gap: 10px 20px; min-height: 68px; margin-top: 0; padding: 12px 0; box-sizing: border-box; }
+/* As wide as the sheet, without making the page wider: what a border image paints outside does not roll. */
+.ped-foot::before, .ped-foot::after { content: ""; position: absolute; inset: 0; z-index: -1; border-image: conic-gradient(var(--card) 0 0) fill 0 / 0 / 0 100vmax; pointer-events: none; }
+.ped-foot::after { height: 1px; bottom: auto; border-image-source: conic-gradient(var(--line) 0 0); }
+.ped-foot[data-tone="problema"] { --edge-of: #d9534a; } .ped-foot[data-tone="espera"] { --edge-of: #d99a2b; } .ped-foot[data-tone="pronto"] { --edge-of: #2b9a63; }
+.ped-foot:is([data-tone="problema"], [data-tone="espera"], [data-tone="pronto"])::after { height: 2px; border-image-source: conic-gradient(var(--edge-of) 0 0); }
+.ped-ask-text { flex: 1 1 240px; min-width: 0; } .nova .ped-ask-text h3 { margin: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; } .ped-foot[data-tone="problema"] h3 { color: var(--bad); } .ped-ask-text small { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.ped-do { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; flex: 0 1 auto; } .ped-rest { display: contents; } .nova .ped-do button { white-space: nowrap; padding-inline: 15px; } .nova .ped-do .ped-others { display: none; }
+.nova .secondary.ped-bad { color: var(--bad); } .nova .primary.ped-bad { background: var(--card); border: 1px solid var(--line); color: var(--bad); } .nova .primary.ped-bad:hover { background: var(--bad-bg); }
+/* The notices of the corner stay above the foot. They never move the page. */
+body:has(.ped-foot) .doing:not(.boxed) { bottom: calc(var(--ped-foot, 68px) + 14px); }
+body:has(.ped-foot) :is(.toast, .season-pop) { margin-bottom: calc(var(--ped-foot, 68px) - 8px); }
+
+/* --- The way of the steps --- */
+.ped-way { position: relative; overflow-x: auto; scrollbar-width: thin; padding: 12px 3px 2px; margin: -6px -3px 0; }
+.ped-way > ol { list-style: none; position: relative; display: grid; grid-template-columns: repeat(var(--n), minmax(168px, 1fr)); gap: 0 34px; margin: 0; padding: 0 0 calc(12px + var(--deep) * 26px); }
+.ped-way > ol.ped-many { gap: 0 22px; }
+.ped-step { --one: var(--line); --on-one: var(--muted); position: relative; grid-row: 1; min-width: 0; }
+.ped-feita { --one: #2b9a63; --on-one: var(--ok); --one-bg: var(--ok-bg); } .ped-agora { --one: var(--brand); --on-one: var(--info); --one-bg: var(--info-bg); } .ped-espera { --one: #d99a2b; --on-one: var(--warn); --one-bg: var(--warn-bg); } .ped-falhou { --one: #d9534a; --on-one: var(--bad); --one-bg: var(--bad-bg); } .ped-refaz { --one: #d99a2b; --on-one: var(--warn); --one-bg: var(--warn-bg); }
+.ped-step > button { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; height: 72px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); text-align: left; cursor: pointer; }
+.ped-step:is(.ped-agora, .ped-espera, .ped-falhou) > button { border-color: var(--one); }
+.ped-step > button:hover { border-color: var(--edge); }
+.ped-step > button[aria-pressed="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 26%, transparent); }
+.ped-step:not(:first-child)::before { content: ""; position: absolute; top: 35px; right: 100%; width: 34px; height: 2px; background: var(--line); } .ped-many .ped-step:not(:first-child)::before { width: 22px; }
+.ped-step:is(.ped-feita, .ped-agora, .ped-espera, .ped-falhou, .ped-refaz):not(:first-child)::before { background: #2b9a63; }
+.ped-falta > button { background: var(--soft); } .ped-falta .ped-tile { filter: grayscale(1); opacity: .7; } .ped-falta .ped-name b { color: var(--muted); }
+.ped-tile { display: grid; flex: none; } .ped-pile { place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--one-bg); color: var(--on-one); }
+.ped-name { min-width: 0; flex: 1; } .ped-name b, .ped-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ped-name b { color: var(--title); font-size: 14px; } .ped-name small { color: var(--muted); font-size: 12.5px; }
+.ped-seal { position: absolute; top: -10px; right: 9px; display: inline-flex; align-items: center; gap: 4px; padding: 0 9px 0 7px; border-radius: 10px; background: var(--one-bg); color: var(--on-one); font-size: 11.5px; font-weight: 600; line-height: 20px; } .ped-seal .ico { width: 12px; height: 12px; stroke-width: 2.4; } .ped-seal .spinner { width: 11px; height: 11px; }
+/* Where it goes back: a dashed line under the steps. */
+.ped-back { --width: calc((100% + 34px) / var(--n)); position: absolute; top: 74px; left: calc(var(--to) * var(--width) + (var(--width) - 34px) / 2); width: calc(var(--span) * var(--width)); height: calc(15px + var(--row) * 26px); border: solid var(--edge); border-width: 0 1.5px 1.5px; border-style: dashed; border-radius: 0 0 9px 9px; color: var(--muted); font-size: 12px; font-weight: 600; pointer-events: none; }
+.ped-many .ped-back { --width: calc((100% + 22px) / var(--n)); left: calc(var(--to) * var(--width) + (var(--width) - 22px) / 2); }
+.ped-back::before { content: ""; position: absolute; left: -5.5px; top: 0; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 0 0 2px; rotate: 45deg; }
+.ped-back > span { position: absolute; left: 50%; bottom: -10px; translate: -50% 0; padding: 0 9px; background: var(--bg); line-height: 18px; white-space: nowrap; }
+.ped-back.ped-used { border-color: #d99a2b; color: var(--warn); } .ped-back.ped-over { border-color: #d9534a; color: var(--bad); }
+.nova .ped-back-now { justify-self: start; }
+.ped-trace { display: inline-grid; gap: 4px; min-width: 0; } .ped-trace > span { display: flex; gap: 3px; width: 110px; } .ped-trace i { flex: 1; height: 5px; border-radius: 3px; background: var(--one, var(--idle-bg)); } td > .ped-trace { display: grid; margin-top: 6px; } .ped-trace small { color: var(--muted); font-size: 12.5px; }
+
+/* --- The open step --- */
+.ped-stage { display: grid; grid-template-columns: minmax(0, 1fr) 280px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.ped-stage > header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 13px 20px; border-bottom: 1px solid var(--line); } .nova .ped-stage > header h2 { margin: 0; font-size: 17px; }
+.ped-times { display: inline-flex; margin-left: auto; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; } .ped-times button { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 600; } .ped-times button + button { border-left: 1px solid var(--line); } .ped-times button[aria-pressed="true"] { background: var(--select); color: var(--title); } .ped-times i { width: 8px; height: 8px; border-radius: 50%; background: var(--one); } .ped-times i.ped-falhou { border-radius: 2px; rotate: 45deg; }
+.ped-said { display: grid; align-content: start; gap: 18px; padding: 18px 20px 20px; min-width: 0; } .ped-said > * { min-width: 0; }
+.ped-part { display: grid; gap: 6px; justify-items: start; } .ped-part > * { max-width: 92ch; min-width: 0; } .nova .ped-part > h3 { margin: 0; font-size: 14.5px; } .ped-part p { margin: 0; overflow-wrap: anywhere; } .ped-part > .commands, .ped-part > .ped-cmds, .ped-part > .ped-files { width: 100%; max-width: none; box-sizing: border-box; }
+.ped-list { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.ped-checks, .ped-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; } .ped-checks li { display: flex; gap: 10px; align-items: flex-start; } .ped-checks .ico { width: 17px; height: 17px; margin-top: 2px; color: var(--muted); } .ped-checks .ped-ok .ico { color: var(--ok); }
+.ped-files li { display: flex; align-items: center; gap: 10px; min-width: 0; } .ped-files code { flex: 1; min-width: 0; } .ped-files small { color: var(--muted); } .ped-files .ico { width: 16px; height: 16px; color: var(--muted); }
+.ped-cmds { display: grid; gap: 10px; } .ped-cmd { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; } .ped-cmd > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 11px; padding: 9px 13px; } .ped-cmd > div > .ico { color: var(--ok); } .ped-cmd.ped-failed > div > .ico { color: var(--bad); } .ped-cmd > div > small { flex: 1 1 160px; color: var(--muted); } .nova .ped-cmd > div > button { padding: 4px 11px; font-size: 13px; } .ped-cmd > details { margin: 0; padding: 9px 13px; border-top: 1px solid var(--line); } .ped-cmd summary { font-size: 13px; } .ped-cmd pre { max-height: 340px; overflow: auto; margin-bottom: 0; }
+.ped-facts { border-left: 1px solid var(--line); background: var(--soft); min-width: 0; } .ped-facts dl { display: grid; gap: 14px; margin: 0; padding: 18px 18px 20px; } .ped-facts dt { color: var(--muted); font-size: 12.5px; } .ped-facts dd { margin: 1px 0 0; color: var(--title); font-weight: 600; font-size: 14px; overflow-wrap: anywhere; } .ped-facts dd small { display: block; color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.ped-from { margin: 0; border: 0; padding: 0; } .ped-from-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; } .ped-from-line > .field { flex: 0 1 420px; min-width: 0; } .nova .ped-from-line > :is(button), .nova .ped-from-line select { height: 40px; box-sizing: border-box; }
+.nova .ped-said > section:not([role="alert"]) { padding: 14px 16px; background: var(--soft); }
+.nova .questions.ped-ask { margin: 0; border: 1px solid #d99a2b; background: color-mix(in srgb, var(--warn-bg) 45%, var(--card)); }
+
+/* --- The other tabs --- */
+.ped-two-sides { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 20px; align-items: start; } .ped-two-sides > * { min-width: 0; } .nova .ped-two-sides > .stack { gap: 20px; } .ped-two-sides .card h3 { margin: 0 0 4px; font-size: 14.5px; }
+.ped-flow { margin: 0; padding-left: 26px; display: grid; gap: 12px; } .ped-flow b { display: flex; align-items: center; gap: 10px; color: var(--title); } .ped-flow small { display: block; color: var(--muted); font-size: 13px; }
+
+/* --- How far it may go --- */
+.ped-limits { border: 0; margin: 0; padding: 0; display: grid; gap: 11px; min-width: 0; } .ped-limits > legend { padding: 0; margin-bottom: 7px; font-weight: 600; font-size: 13.5px; }
+.ped-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--field); }
+.ped-levels label { position: relative; display: block; padding: 10px 13px; cursor: pointer; } .ped-levels label + label { border-left: 1px solid var(--line); } .ped-levels label:hover { background: var(--soft); } .ped-levels input { position: absolute; opacity: 0; width: 1px; height: 1px; } .ped-levels label:has(:checked) { background: var(--info-bg); box-shadow: inset 0 0 0 2px var(--brand); } .ped-levels label:has(:checked) b { color: var(--info); } .ped-levels label:has(:focus-visible) { outline: 2px solid var(--brand); outline-offset: -4px; }
+.ped-levels b { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 14px; color: var(--title); } .ped-levels em { font: 600 11.5px/18px Inter, "Segoe UI", sans-serif; padding: 0 7px; border-radius: 9px; background: var(--ok-bg); color: var(--ok); } .ped-levels small { display: block; color: var(--muted); font-size: 12.5px; }
+.ped-say, .ped-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .ped-say > small, .ped-save > small { flex: 1 1 260px; min-width: 0; color: var(--muted); font-size: 13px; } .nova .ped-say > button { padding: 5px 12px; font-size: 13.5px; }
+.ped-adjust { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; } .ped-adjust.ped-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } .nova .ped-adjust > button { grid-column: 1 / -1; justify-self: start; padding: 5px 12px; font-size: 13.5px; }
+.ped-gauges { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--line); } .ped-gauge { display: grid; grid-template-columns: 150px minmax(60px, 1fr) minmax(130px, auto); gap: 12px; align-items: center; font-size: 13.5px; } .ped-gauge > :last-child { text-align: right; color: var(--muted); } .ped-free { color: var(--muted); font-size: 13px; }
+.ped-bar { height: 7px; border-radius: 4px; background: var(--idle-bg); overflow: hidden; } .ped-bar > i { display: block; height: 100%; background: var(--brand); } .ped-high .ped-bar > i { background: #d99a2b; } .ped-high > :last-child { color: var(--warn); font-weight: 600; }
+
+/* --- The project --- */
+.ped-home { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 26px; align-items: start; } .ped-column { display: grid; gap: 24px; min-width: 0; } .ped-column > * { min-width: 0; }
+.ped-block { display: grid; gap: 10px; } .ped-block > header, .ped-side > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .nova :is(.ped-block, .ped-side) h2 { margin: 0; font-size: 16px; } .ped-block > header small { color: var(--muted); } .ped-side { display: grid; gap: 8px; } .ped-side > p { margin: 0; font-size: 13.5px; } .nova .ped-side > header > button { padding: 4px 12px; font-size: 13px; }
+.ped-sheet { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; min-width: 0; }
+.ped-line { display: flex; align-items: center; gap: 12px 14px; padding: calc(13px * var(--air)) 18px; min-width: 0; } .ped-line + .ped-line, .ped-now + .ped-now, .ped-delivery + .ped-line { border-top: 1px solid var(--line); } .ped-line > .ico { color: var(--muted); } .ped-line > small { color: var(--muted); font-size: 13px; } .ped-told { flex: 1 1 200px; min-width: 0; } .ped-told > b { display: block; color: var(--title); overflow-wrap: anywhere; } .ped-told > small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.ped-now > .ped-trace { display: grid; padding: 0 18px 15px; } .ped-now > .ped-trace > span { width: 100%; gap: 5px; }
+.ped-delivery { padding: 15px 18px; display: grid; gap: 6px; } .ped-delivery > b { font-size: 15px; color: var(--title); } .ped-delivery > p { margin: 0; max-width: 80ch; overflow-wrap: anywhere; } .ped-delivery > ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13.5px; } .ped-delivery li { display: inline-flex; align-items: center; gap: 7px; } .ped-delivery .ico { width: 16px; height: 16px; }
+.ped-ways { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; } .ped-ways button { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 14px; border: 0; background: none; color: var(--ink); text-align: left; } .ped-ways button + button { border-top: 1px solid var(--line); } .ped-ways button:hover { background: var(--soft); } .ped-ways .ico:first-child { color: var(--info); } .ped-ways .ico:last-child { width: 15px; height: 15px; } .ped-ways span { flex: 1; min-width: 0; } .ped-ways b { display: block; font-size: 14px; } .ped-ways small { display: none; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.ped-menu { position: relative; margin: 0; padding: 0; border: 0; } .nova .ped-menu > summary { list-style: none; display: inline-flex; align-items: center; gap: 7px; height: 40px; box-sizing: border-box; padding: 0 15px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--title); } .ped-menu > summary::after, .ped-menu > summary::before { display: none; } .ped-menu > .ped-ways { position: absolute; right: 0; top: 46px; z-index: 8; width: 330px; max-width: calc(100vw - 40px); margin: 0; box-shadow: 0 12px 32px rgb(0 0 0 / .18); } .ped-menu .ped-ways small { display: block; }
+.ped-link { display: flex; align-items: center; gap: 11px; width: 100%; padding: 7px 9px; margin: 0; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; } .ped-link:hover { background: var(--card); } .ped-link .ico { color: var(--muted); } .ped-link span { min-width: 0; } .ped-link b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; } .ped-link small { color: var(--muted); font-size: 12.5px; }
+
+/* What the project does, one line each. */
+.ped-feature > .ped-line { display: grid; grid-template-columns: 30px minmax(0, 1fr) 220px 110px 78px 172px; } .ped-feature + .ped-feature { border-top: 1px solid var(--line); } .nova .ped-feature .ped-turn { flex: none; width: 30px; height: 30px; display: grid; place-items: center; padding: 0; } .ped-feature .ped-turn[aria-expanded="true"] .ico { rotate: 90deg; } .ped-when { text-align: right; } .ped-solve { display: grid; }
+.ped-inside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; padding: 14px 18px 18px 62px; background: var(--soft); } .nova .ped-inside h3 { margin: 0 0 6px; font-size: 14px; } .ped-inside > .row { grid-column: 1 / -1; } .ped-inside > div { min-width: 0; } .ped-inside > div > small { color: var(--muted); }
+.ped-features, .ped-tries { list-style: none; margin: 0; padding: 0; } .ped-tries button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; } .ped-tries button:hover { background: var(--card); } .ped-tries span:last-child { min-width: 0; } .ped-tries small { color: var(--muted); margin-left: 8px; }
+/* Configurar. */
+.ped-setup { display: grid; gap: 0; } .ped-set { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px 34px; padding: 24px 0; min-width: 0; } .ped-set:first-child { padding-top: 0; } .ped-set + .ped-set { border-top: 1px solid var(--line); } .nova .ped-set > header h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; } .ped-set > header p { margin: 5px 0 0; color: var(--muted); font-size: 13.5px; } .nova .ped-risk > header h2 { color: var(--bad); } .ped-set .zone-line:first-child { border-top: 0; }
+/* The field of a folder has its name above: the buttons line up with the field, and not with the middle of the two. */
+.ped-folder > .field, .ped-line:has(> .field) > button { align-self: flex-end; }
+.ped-fields { align-items: flex-start; } .ped-fields > .field:first-child { flex: 0 1 260px; } .ped-fields > .field:last-child { flex: 1 1 280px; } .ped-setup .ped-line > .field { min-width: 0; flex: 0 1 230px; } .ped-setup .ped-line.ped-fields > .field:last-child { flex: 1 1 280px; } .ped-ai { flex: 0 1 170px; } .ped-setup .ped-line > .piece-tile { flex: none; } .ped-setup .ped-line > .switch { flex: none; min-width: 126px; } .nova .ped-setup .ped-line > button { white-space: nowrap; }
+@media (min-width: 1500px) { .ped-set { grid-template-columns: 330px minmax(0, 1fr); } }
+
+/* --- Little room --- */
+@media (max-width: 1240px) { .ped-stage { grid-template-columns: minmax(0, 1fr) 220px; } .nova .ped-flow-button { font-size: 0; gap: 0; } }
+@media (max-width: 1000px) { .ped-home, .ped-set { grid-template-columns: minmax(0, 1fr); } .ped-feature > .ped-line { grid-template-columns: 30px minmax(0, 1fr) auto; } .ped-feature > .ped-line > .ped-told { grid-column: 2 / -1; } .ped-feature > .ped-line > .ped-told + * { grid-column: 2 / -1; } .ped-feature > .ped-line > .ped-trace { grid-column: 2; } .ped-feature > .ped-line > .ped-solve { grid-column: 2 / -1; justify-content: start; } .ped-feature > .ped-line > span:empty { display: none; } .ped-inside { grid-template-columns: minmax(0, 1fr); padding-left: 18px; } .ped-setup .ped-line { flex-wrap: wrap; } .ped-two-sides { grid-template-columns: minmax(0, 1fr); } }
+/* A low window, as the one of 1366 with the Windows at 125%: a line with the names instead of the boxes. */
+@media (max-height: 680px), (max-width: 760px) {
+  .ped-way { padding: 2px 2px 0; margin: 0 -2px; overflow: visible; } .ped-way > ol, .ped-way > ol.ped-many { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 5px; padding: 0; }
+  .ped-step > button { display: block; height: auto; padding: 0 0 3px; border: 0; border-radius: 5px; background: none; } .ped-step:not(:first-child)::before, .ped-tile, .ped-back, .ped-seal { display: none; } .ped-step > button::before { content: ""; display: block; height: 6px; margin-bottom: 6px; border-radius: 3px; background: var(--one); }
+  .ped-falta > button { background: none; } .ped-step > button[aria-pressed="true"] { box-shadow: none; } .ped-step > button[aria-pressed="true"] b { color: var(--info); text-decoration: underline; text-underline-offset: 4px; } .ped-name b { font-size: 13px; } .ped-name small { font-size: 12px; }
+  .nova .page > .ped-foot { min-height: 56px; padding: 9px 0; }
+}
+@media (max-width: 760px) {
+  .ped-step .ped-name { display: none; } .ped-step:has([aria-pressed="true"]) .ped-name { display: block; width: max-content; max-width: calc(100vw - 40px); } .ped-step:has([aria-pressed="true"]):nth-child(n + 3) .ped-name { float: right; text-align: right; } .ped-way > ol { height: 50px; }
+  .ped-stage { grid-template-columns: minmax(0, 1fr); } .ped-facts { border-left: 0; border-top: 1px solid var(--line); } .ped-facts dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ped-times { margin-left: 0; } .nova .page > .ped-foot { flex-wrap: wrap; } .ped-ask-text { flex-basis: 100%; } .ped-do { flex: 1 1 100%; justify-content: flex-start; } .nova .ped-do .ped-others { display: inline-flex; } .ped-do:has(.ped-others):not(.ped-open) .ped-rest { display: none; }
+  .ped-now > .ped-line, .ped-buttons { flex-wrap: wrap; }
+  .ped-levels { grid-template-columns: minmax(0, 1fr); } .ped-levels label + label { border-left: 0; border-top: 1px solid var(--line); } .ped-adjust, .ped-adjust.ped-two { grid-template-columns: minmax(0, 1fr); } .ped-gauge { grid-template-columns: minmax(0, 1fr) auto; } .ped-gauge > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+}

@@ -1,87 +1,19 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { SECURITY_AGENT } from "../../catalog/templates.ts";
-import { Catalog } from "../../catalog/registry.ts";
 import { claudeArguments, interpretReply } from "../../execution/claude-code/claude-cli.ts";
 import { initializeRepository, inspectRepository } from "../../integrations/git/workspace.ts";
-import { Incidents } from "../../learning/incidents.ts";
-import { fakeFigcraft } from "../../integrations/figcraft/fake.ts";
-import { openDatabase } from "../../persistence/database.ts";
 import { ModuleAdvisor } from "./module-advisor.ts";
-import { codexDigest, programIdentity, PROOFS, RealExecutor, supervisorDigest } from "./real-executor.ts";
-import { RunService } from "./run-service.ts";
-
-// The stand-in for Claude Code is a script, which Windows cannot start as a program.
-const options = { skip: process.platform === "win32" };
-const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "harness-real-")));
-after(() => rmSync(root, { recursive: true, force: true }));
-let n = 0;
-
-const proof = (kind: keyof typeof PROOFS) => PROOFS[kind].map(name => ({ name, passed: true, detail: "" }));
-/** `behavior` is JavaScript with `task`, `prompt`, `round` and `answer(body)` in scope; cwd is the workspace. */
-async function setup(behavior: string, checks = ["node teste.mjs"], plain = false, codexBehavior: string | null = null) {
-  const dir = path.join(root, String(++n));
-  const project = path.join(dir, "projeto");
-  mkdirSync(project, { recursive: true });
-  writeFileSync(path.join(project, "README.md"), "# Soma\n");
-  const claude = path.join(dir, "claude");
-  writeFileSync(claude, `#!${process.execPath}
-const fs = require("fs"); const prompt = fs.readFileSync(0, "utf8"); const args = process.argv.slice(2);
-const schema = JSON.parse(args[args.indexOf("--json-schema") + 1]);
-const task = schema.properties.passos ? "plan" : schema.properties.decisao ? "review" : "work";
-const log = ${JSON.stringify(path.join(dir, "chamadas.jsonl"))};
-fs.appendFileSync(log, JSON.stringify({ task, args, prompt }) + "\\n");
-const round = fs.readFileSync(log, "utf8").trim().split("\\n").filter(l => JSON.parse(l).task === task).length;
-const reply = extra => { console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, total_cost_usd: 0.1, usage: { input_tokens: 10, output_tokens: 5 }, modelUsage: { "modelo-x": {} }, permission_denials: [], ...extra })); process.exit(extra.is_error ? 1 : 0); };
-const answer = body => reply({ structured_output: body });
-const defaults = () => answer(task === "plan" ? { resumo: "plano", passos: ["criar soma"], riscos: [], pendencias: [] } : task === "review" ? { decisao: "aprovado", resumo: "ok", achados: [] } : { resumo: "feito", pendencias: ["publicar"] });
-${behavior}
-defaults();
-`);
-  chmodSync(claude, 0o755);
-  const codex = path.join(dir, "codex");
-  writeFileSync(codex, `#!${process.execPath}
-const fs = require("fs"); const prompt = fs.readFileSync(0, "utf8"); const args = process.argv.slice(2);
-const schema = JSON.parse(fs.readFileSync(args[args.indexOf("--output-schema") + 1], "utf8"));
-const task = schema.properties.passos ? "plan" : schema.properties.decisao ? "review" : "work";
-fs.appendFileSync(${JSON.stringify(path.join(dir, "codex.jsonl"))}, JSON.stringify({ task, args, prompt }) + "\\n");
-const event = e => console.log(JSON.stringify(e));
-const fail = message => { event({ type: "turn.failed", error: { message } }); process.exit(1); };
-const answer = body => { event({ type: "thread.started", thread_id: "x" }); event({ type: "item.completed", item: { type: "agent_message", text: "pensando" } }); event({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(body) } }); event({ type: "turn.completed", usage: { input_tokens: 7, output_tokens: 3 } }); process.exit(0); };
-${codexBehavior ?? ""}
-answer(task === "plan" ? { resumo: "plano", passos: ["x"], riscos: [], pendencias: [] } : task === "review" ? { decisao: "aprovado", resumo: "ok", achados: [] } : { resumo: "feito pelo codex", pendencias: [] });
-`);
-  chmodSync(codex, 0o755);
-  const figcraft: { file: string | null } = { file: fakeFigcraft(dir) };
-  const evidencePath = path.join(dir, "evidencia.json");
-  if (codexBehavior !== null) writeFileSync(path.join(dir, "verificacao-codex.json"), JSON.stringify({ schema: 1, host: hostname(), platform: process.platform, checkedAt: 1, supervisor: codexDigest(), claudeVersion: "codex-cli 0.172.0", program: programIdentity(codex), cases: proof("codex") }));
-  const evidence = { schema: 1, host: hostname(), platform: process.platform, checkedAt: 1, supervisor: supervisorDigest(), claudeVersion: "teste", program: programIdentity(claude), cases: proof("claude") };
-  writeFileSync(evidencePath, JSON.stringify(evidence));
-  const db = openDatabase(":memory:");
-  let now = Date.now();
-  const clock = () => (now = Math.max(now + 1, Date.now()));
-  const catalog = new Catalog(db, clock);
-  catalog.seed();
-  const real = new RealExecutor({ workspacesPath: path.join(dir, "trabalho"), evidencePath, claude: () => claude, codex: () => codex, figcraft: () => figcraft.file });
-  const runs = new RunService(db, catalog, new Incidents(db, clock), clock, real);
-  if (!plain) await initializeRepository(project);
-  const saved = catalog.saveProject(null, { name: "Soma", description: "", rootPath: project, workflowId: "implementacao", team: catalog.list("agent").map(a => a.id), allowAgents: true, checks });
-  const input = { projectId: saved.id, title: "Criar soma", objective: "Somar", criteria: "2+2=4", scenario: "success", requireApproval: false, mode: "real", budgetUsd: 2 };
-  const calls = () => readFileSync(path.join(dir, "chamadas.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
-  const approve = (id: string) => runs.decide(id, { decision: "approved", reason: "ok", fingerprint: runs.fingerprint(runs.get(id)) });
-  return { figcraft, dir, project, catalog, runs, saved, input, calls, approve, evidencePath, evidence, real };
-}
-const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-const WRITE = (test: string) => `if (task === "work") { fs.writeFileSync("soma.mjs", "export const soma = (a, b) => a + b;"); fs.writeFileSync("teste.mjs", ${JSON.stringify(test)}); }`;
-const GOOD = 'import { soma } from "./soma.mjs"; if (soma(2, 2) !== 4) process.exit(1); console.log("ok");';
+import { PROOFS } from "./real-executor.ts";
+import { DESIGN, git, GOOD, options, root, SCREENS, setup, withDesign, WRITE } from "./real-fixture.ts";
 
 /** With the pace “fim” the run goes alone up to the approval of the result, which is always of a person. */
 const toTheEnd = async (s: Awaited<ReturnType<typeof setup>>, id: string) => {
-  const waiting = await s.runs.advance(id);
+  let waiting = await s.runs.advance(id);
+  // The tests of the project ask for a yes of the person once in each request, whatever the pace.
+  for (let i = 0; i < 3 && waiting.state === "AWAITING_APPROVAL" && waiting.node === "testes"; i++) { await s.approve(id); waiting = await s.runs.advance(id); }
   if (waiting.state !== "AWAITING_APPROVAL") return waiting;
   assert.equal(waiting.node, "aprovacao");
   return s.approve(id);
@@ -177,13 +109,26 @@ test("a workspace redirected to another repository is never used", options, asyn
   assert.ok(dir);
 });
 
+test("a failure while caring for a failure ends that work, never the server", options, async t => {
+  const { runs, input } = await setup(""), { id } = runs.create(input), told = t.mock.method(console, "error", () => {}), orphans: unknown[] = [], heard = (e: unknown) => orphans.push(e);
+  process.on("unhandledRejection", heard);
+  t.mock.method(runs, "advance", async () => { throw new Error("first"); });
+  t.mock.method(runs, "get", () => { throw new Error("the run was removed"); });
+  runs.advanceInBackground(id, true);
+  await new Promise(done => setTimeout(done, 50)); process.off("unhandledRejection", heard);
+  assert.deepEqual(orphans, []); assert.match(String(told.mock.calls[0]?.arguments[1]), /the run was removed/);
+});
+
 test("real mode needs evidence from this computer and version, consent, checks and a Git repository", options, async () => {
   const { runs, input, catalog, saved, evidencePath, evidence, real, dir } = await setup("");
   const write = (patch: object) => writeFileSync(evidencePath, JSON.stringify({ ...evidence, ...patch }));
   for (const patch of [{ host: "outro" }, { supervisor: "antigo" }, { cases: [{ name: "x", passed: false, detail: "" }] }, { cases: [] }]) {
     write(patch);
     assert.equal(real.availability().ready, false);
-    assert.throws(() => runs.create(input));
+    // The request is kept; it only starts with the proof.
+    const { id } = runs.create(input);
+    assert.throws(() => runs.requireAdvance(id), /Falta ativar|parar um programa/);
+    await assert.rejects(runs.advance(id));
   }
   write({});
   const base = { name: "Soma", description: "", rootPath: saved.rootPath, workflowId: saved.workflowId, team: saved.team };
@@ -321,7 +266,9 @@ test("one run changes the existing front and back, each on its own branch", opti
   assert.equal(git(front, "show", `${run.branch}:b.md`), "b");
   assert.equal(git(s.project, "show", `${run.branch}:a.md`), "a");
   assert.equal(git(front, "status", "--porcelain"), "");
-  await assert.rejects(s.runs.apply(id, { fingerprint: s.runs.fingerprint(run) }), /sem Git/);
+  const joined = await s.runs.apply(id, { fingerprint: s.runs.fingerprint(run) });
+  assert.equal(git(s.project, "show", "HEAD:a.md"), "a", "each folder receives its own part");
+  assert.equal(s.runs.waiting(joined), false);
   assert.throws(() => s.runs.create({ ...s.input, partIds: [] }), /Escolha as pastas/);
   assert.throws(() => s.runs.create({ ...s.input, partIds: ["outra"] }), /Escolha as pastas/);
 });
@@ -358,8 +305,13 @@ test("modules and folders: overlaps, names and used folders are refused without 
   assert.throws(() => s.catalog.saveProject(s.saved.id, { ...teamOf(s), parts: [] }), /usada pelo módulo/);
   assert.equal(s.catalog.saveProject(s.saved.id, teamOf(s)).parts.length, 1, "older pages keep the extra folders");
   assert.throws(() => s.catalog.saveProject(null, { ...teamOf(s), rootPath: path.join(s.dir, "y") }), /já está vinculada/);
-  s.catalog.removeModule(module.id);
-  assert.ok(existsSync(path.join(s.dir, "y")));
+  writeFileSync(path.join(s.dir, "y", "meu.txt"), "x");
+  assert.deepEqual(s.catalog.removeModule(module.id).map(f => f.deleted), [false]);
+  assert.ok(existsSync(path.join(s.dir, "y", "meu.txt")), "a folder with something in it stays");
+  assert.deepEqual(s.catalog.project(s.saved.id).parts, []);
+  const empty = make([{ kind: "back", path: path.join(s.dir, "w") }])();
+  s.catalog.removeModule(empty.id);
+  assert.ok(!existsSync(path.join(s.dir, "w")));
 });
 
 test("module advice reads copies, keeps nothing and needs consent", options, async () => {
@@ -393,15 +345,41 @@ test("with both providers, Codex writes and Claude reviews", options, async () =
   assert.match(s.runs.report(id), /Uma IA escreveu e outra revisou/);
 });
 
-test("a provider at its limit hands the stage to the other, from a clean folder", options, async () => {
+test("an AI at its limit stops the run, and only the person gives the step to another, from a clean folder", options, async () => {
   const s = await setup(WRITE(GOOD), undefined, false, `fs.writeFileSync("lixo.txt", "x"); fail("You've hit your usage limit. Try again later.");`);
-  const { id } = s.runs.create(s.input);
-  const run = await s.runs.advance(id, true);
+  const { id } = s.runs.create(s.input), events = (kind: string) => s.runs.events({ runId: id }).filter(e => e.kind === kind).map(e => e.message);
+  let run = await s.runs.advance(id, true);
+  assert.deepEqual([run.state, run.stopped, run.resumeNode], ["BLOCKED", "limite", "implementar"]); assert.match(run.blockedReason!, /limite de uso/);
+  assert.deepEqual(events("TROCA"), [], "nobody took its place");
+  const { chooser } = s.runs.detail(id); assert.deepEqual([chooser!.node, chooser!.provider, chooser!.lack], ["implementar", "codex", ""]);
+  assert.throws(() => s.runs.chooseAi(id, { ai: "gemini", node: "implementar" }), /ativar uma IA/); assert.throws(() => s.runs.chooseAi(id, { ai: "claude-code", node: "testes" }), /nenhuma IA trabalha/);
+  s.runs.chooseAi(id, { ai: "claude-code", node: "implementar" });
+  await s.runs.resume(id, { reason: "", checkpoint: null }); run = await s.runs.advance(id, true);
   assert.deepEqual([run.state, run.node], ["AWAITING_APPROVAL", "testes"]);
   assert.deepEqual((await s.runs.diff(id)).files, ["A\tsoma.mjs", "A\tteste.mjs"]);
-  assert.equal(s.runs.stages(id).find(x => x.nodeId === "implementar")!.provider, "claude-code");
-  assert.ok(s.runs.events({ runId: id }).some(e => /Codex: O limite de uso/.test(e.message)));
-  assert.ok(s.runs.events({ runId: id }).some(e => e.kind === "TROCA" && /Claude Code assumiu a etapa/.test(e.message)));
+  assert.equal(s.runs.stages(id).findLast(x => x.nodeId === "implementar")!.provider, "claude-code"); assert.match(events("TROCA")[0]!, /Você escolheu Claude Code em “/);
+});
+
+test("without any AI the request is kept, and only starting waits for one", options, async () => {
+  const s = await setup(WRITE(GOOD)), proof = readFileSync(s.evidencePath, "utf8");
+  rmSync(s.evidencePath);
+  const { id } = s.runs.create(s.input);
+  assert.deepEqual([s.runs.get(id).state, s.runs.get(id).mode], ["PENDING", "real"]);
+  assert.throws(() => s.runs.requireAdvance(id), (e: Error) => /Falta ativar uma IA/.test(e.message) && !/npm/.test(e.message));
+  assert.equal(s.runs.get(id).state, "PENDING", "nothing was lost");
+  assert.throws(() => s.runs.create({ ...s.input, title: "" }), /título/, "the rest of the request is still checked");
+  writeFileSync(s.evidencePath, proof);
+  s.runs.requireAdvance(id);
+  assert.equal((await s.runs.advance(id, true)).state, "AWAITING_APPROVAL");
+});
+test("kept without an AI, an agent whose AIs are not the ready ones is refused when it starts", options, async () => {
+  const s = await setup(WRITE(GOOD)), proof = readFileSync(s.evidencePath, "utf8"), writer = s.catalog.get("agent", "engenharia");
+  s.catalog.save("agent", writer.id, writer.version, { ...writer.body, bindings: [{ provider: "gemini", model: "" }] });
+  assert.throws(() => s.runs.create(s.input), /usa Gemini/, "with an AI ready it is said at once");
+  rmSync(s.evidencePath);
+  const { id } = s.runs.create(s.input);
+  writeFileSync(s.evidencePath, proof);
+  assert.throws(() => s.runs.requireAdvance(id), /usa Gemini/);
 });
 
 test("Codex stays off without its own proof, and never blocks Claude", options, async () => {
@@ -437,7 +415,8 @@ test("a ready AI that was not approved talks, but never works on a project", opt
   assert.equal(s.runs.stages(id).find(x => x.nodeId === "implementar")!.provider, "codex", "the choice reaches a run in progress");
   s.catalog.setPreference({ ai: "codex", approved: false });
   assert.match(s.real.availability().reason, /Aprove uma em Configurações/);
-  assert.throws(() => s.runs.create(s.input), /Aprove uma/);
+  const kept = s.runs.create(s.input).id;
+  assert.throws(() => s.runs.requireAdvance(kept), /Aprove uma/);
   s.runs.ask(id, { body: "Falta algo?", ai: "codex" });
   for (let i = 0; i < 200 && s.runs.isWorking(id); i++) await new Promise(r => setTimeout(r, 50));
   assert.equal(s.runs.outputs(id).at(-1)!.body.provider, "codex");
@@ -450,14 +429,19 @@ test("a ready AI that was not approved talks, but never works on a project", opt
 test("pace: goes to the end alone, and can be changed while an agent works", options, async () => {
   const s = await setup(`if (task === "work") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700);\n${WRITE(GOOD)}`);
   const a = s.runs.create({ ...s.input, pace: "fim", budgetUsd: 0 });
+  // The tests run on the computer of the person, with their access and with the internet: the first time in a request, a person says yes.
+  const first = await s.runs.advance(a.id);
+  assert.deepEqual([first.state, first.node], ["AWAITING_APPROVAL", "testes"], "before the first test, even at this pace");
+  await assert.rejects(s.runs.advance(a.id, true), /não avança/);
+  await s.approve(a.id);
   const waiting = await s.runs.advance(a.id);
   assert.deepEqual([waiting.state, waiting.node], ["AWAITING_APPROVAL", "aprovacao"], "the result is always approved by a person");
-  assert.deepEqual(s.runs.decisions(a.id).map(d => d.kind), ["checks-auto"]);
+  assert.deepEqual(s.runs.decisions(a.id).map(d => d.kind), ["checks"]);
   await assert.rejects(s.runs.advance(a.id), /não avança/);
   await assert.rejects(s.runs.advance(a.id, true), /não avança/);
   const done = await s.approve(a.id);
   assert.equal(done.state, "COMPLETED");
-  assert.deepEqual(s.runs.decisions(a.id).map(d => d.kind), ["checks-auto", "approval"]);
+  assert.deepEqual(s.runs.decisions(a.id).map(d => d.kind), ["checks", "approval"]);
   assert.doesNotMatch(s.runs.report(a.id), /ninguém aprovou o resultado/);
   assert.ok(s.calls()[0].args.includes("1000"), "no money limit unless asked");
   // The project is untouched until someone brings the result in.
@@ -471,7 +455,13 @@ test("pace: goes to the end alone, and can be changed while an agent works", opt
   assert.deepEqual([run.state, run.node], ["AWAITING_APPROVAL", "testes"], "stopped at the next checkpoint");
   await assert.rejects(s.runs.advance(b.id), /não avança/);
   s.runs.control(b.id, { pace: "fim" });
+  await assert.rejects(s.runs.advance(b.id), /não avança/, "the pace does not say yes to the tests for the person");
+  await s.approve(b.id);
   run = await toTheEnd(s, b.id);
+  // The yes is of these commands in this request: the same ones do not ask again, another one does.
+  const allowed = (r: object) => (s.runs as any).testsAllowed(r) as boolean, kept = s.runs.get(b.id);
+  assert.equal(allowed(kept), true); assert.equal(allowed({ ...kept, snapshot: { ...kept.snapshot, checks: [...(kept.snapshot.checks ?? []), "node outro.mjs"], parts: kept.snapshot.parts?.map(p => ({ ...p, checks: [...p.checks, "node outro.mjs"] })) } }), false);
+  assert.equal(allowed(s.runs.get(s.runs.create({ ...s.input, pace: "fim", again: true }).id)), false, "and it is not of another request");
   assert.equal(run.state, "COMPLETED");
   assert.throws(() => s.runs.control(b.id, { pace: "etapa" }), /já terminou/);
 });
@@ -560,7 +550,7 @@ test("security step: when the correction does not solve it, the run stops for th
   const s = await setup(GUARDED(false));
   withSecurity(s, 1);
   const { id } = s.runs.create({ ...s.input, pace: "fim" });
-  const run = await s.runs.advance(id);
+  const run = await toTheEnd(s, id);
   assert.equal(run.state, "BLOCKED");
   assert.equal(s.runs.stages(id).filter(x => x.nodeId === "seguranca").length, 2);
 });
@@ -585,7 +575,8 @@ test("switching an AI off reaches the next stage of a run in progress, and all o
   assert.equal(s.runs.stages(id).find(x => x.nodeId === "implementar")!.provider, "codex");
   off = ["claude-code", "codex", "gemini", "opencode"];
   assert.match(s.real.availability().reason, /Todas as IAs estão desligadas/);
-  assert.throws(() => s.runs.create(s.input), /desligadas/);
+  const kept = s.runs.create(s.input).id;
+  assert.throws(() => s.runs.requireAdvance(kept), /desligadas/);
   off = [];
   assert.equal(s.runs.create(s.input).mode, "real");
 });
@@ -603,6 +594,17 @@ test("the operator chooses what a run delivers", options, async () => {
   s.catalog.saveProject(s.saved.id, { name: "Soma", description: "", rootPath: s.project, workflowId: "implementacao", team: s.saved.team, allowAgents: true, checks: [] });
   assert.throws(() => s.runs.create({ ...s.input, deliver: "completo" }), /diga como testar/);
 });
+test("a flow only of planning writes documents, never code, and the review sends it back with a limit", options, async () => {
+  const s = await setup(`if (task === "work") fs.writeFileSync("plano.md", "# Plano\\n");`), flow = s.catalog.install("so-planejamento") as { id: string; body: any };
+  assert.deepEqual(s.catalog.checkWorkflow(flow.body), []);
+  s.catalog.saveProject(s.saved.id, { name: "Soma", description: "", rootPath: s.project, workflowId: flow.id, team: s.catalog.list("agent").map(a => a.id), allowAgents: true, checks: [] });
+  assert.throws(() => s.runs.create({ ...s.input, deliver: "codigo" }), /não tem testes, então só entrega documentos/);
+  const run = await finishRun(s, s.runs.create({ ...s.input, deliver: undefined }).id);
+  assert.deepEqual([run.state, run.snapshot.deliver], ["COMPLETED", "documentos"]);
+  // Everybody only reads: said before saving, and not at the end of a run.
+  const reader = { ...flow.body, nodes: flow.body.nodes.map((n: { id: string }) => n.id === "escrever" ? { ...n, agentId: "planejamento" } : n) };
+  assert.match(s.catalog.checkWorkflow(reader)[0]!.message, /Ninguém neste fluxo pode escrever/);
+});
 test("review by Codex, 2: a .gitignore cannot bring credentials into the copy of a plain folder", options, async () => {
   const s = await setup("", [], true);
   mkdirSync(path.join(s.project, "api"));
@@ -614,7 +616,9 @@ test("review by Codex, 2: a .gitignore cannot bring credentials into the copy of
   assert.ok(!existsSync(path.join(run.workspace!, ".env")));
   const repo = await setup("");
   writeFileSync(path.join(repo.project, ".env"), "SENHA=marcador"); git(repo.project, "add", "-f", ".env"); git(repo.project, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "x");
-  assert.match((await repo.runs.advance(repo.runs.create(repo.input).id, false)).blockedReason!, /guarda \.env, e a IA leria/);
+  const kept = await repo.runs.advance(repo.runs.create(repo.input).id, false);
+  assert.ok(kept.state !== "BLOCKED" && !existsSync(path.join(kept.workspace!, ".env")));
+  for (const [service, id] of [[s.runs, run.id], [repo.runs, kept.id]] as const) assert.match(service.events({ runId: id }).find(e => e.kind === "SENHAS")!.message, /fora da cópia.*\.env/, "the person sees which ones");
 });
 test("review by Codex, 3: a credential never reaches a commit, so removing it later is not needed", options, async () => {
   const s = await setup(`if (task === "work") { fs.writeFileSync("teste.mjs", ""); fs.writeFileSync(".env", "SENHA=marcador"); fs.writeFileSync(".gitignore", ".env\\n!.env\\n"); fs.writeFileSync(".env.example", "# Banco\\nDB_PASSWORD=hunter2xyz\\n"); }`);
@@ -815,7 +819,7 @@ test("questions hold the run at any pace, the answers reach the next steps, and 
 test("conversation: the AI answers from the result, changes nothing, and a failure is told", options, async () => {
   const s = await setup(ASKS);
   const { id } = s.runs.create(s.input);
-  assert.throws(() => s.runs.ask(id, { body: "oi" }), /quando a execução começar/);
+  assert.throws(() => s.runs.ask(id, { body: "oi" }), /quando o pedido começar/);
   await s.runs.advance(id, true);
   s.runs.ask(id, { body: "Falta algo?" });
   assert.throws(() => s.runs.ask(id, { body: "e agora?" }), /está trabalhando/);
@@ -825,12 +829,18 @@ test("conversation: the AI answers from the result, changes nothing, and a failu
   assert.equal(s.runs.questions(id).length, 2, "talking does not answer the questions");
   s.runs.ask(id, { body: "quebre" });
   await s.runs.shutdownWhenIdle();
-  assert.equal(s.runs.messages(id).at(-1)!.author, "harness");
+  assert.equal(s.runs.messages(id).at(-1)!.author, "harness"); assert.equal(s.runs.messages(id).at(-1)!.ended, "falhou");
   assert.equal(s.runs.get(id).state, "BLOCKED");
+  // Again: the same message, without writing it twice. Stopping it is not a failure.
+  const said = () => s.runs.messages(id).filter(m => m.author === "voce").length, before = said();
+  s.runs.ask(id, { again: true }); const going = s.runs.detail(id).answering!; assert.equal(going.ai, "claude-code"); assert.ok(going.at > 0);
+  s.runs.stop(id); await s.runs.shutdownWhenIdle();
+  assert.equal(s.runs.detail(id).answering, null); assert.equal(s.runs.messages(id).at(-1)!.ended, "parada"); assert.equal(said(), before);
   await s.runs.answerQuestions(id, { round: s.runs.questions(id)[0]?.round, answers: ["Mongo", "x"] });
   s.runs.ask(id, { body: "E agora?" });
   await s.runs.shutdownWhenIdle();
   assert.equal(s.runs.messages(id).at(-1)!.body, "Falta só o banco. Usei Mongo.");
+  assert.throws(() => s.runs.ask(id, { again: true }), /pedir de novo/, "what was answered is not asked again");
   assert.ok(s.runs.used(id).tokens > 0);
 });
 
@@ -900,10 +910,10 @@ test("review by Codex 0.19.0, B2: an agent that changes the branch records nothi
   const base = git(s.project, "rev-parse", "HEAD"), { id } = s.runs.create(s.input);
   const run = await s.runs.advance(id, true);
   assert.deepEqual([run.state, run.uncertain], ["BLOCKED", true]);
-  assert.match(run.blockedReason!, /está em “desvio”, e não no ramo desta execução/);
+  assert.match(run.blockedReason!, /está em “desvio”, e não no ramo deste pedido/);
   const branches = () => git(s.project, "for-each-ref", "--format=%(objectname)", "refs/heads").split("\n");
   assert.deepEqual(new Set(branches()), new Set([base]), "no branch moved");
-  await assert.rejects(s.runs.reconcile(id, { finding: "not-applied", evidence: "x" }), /ramo desta execução/);
+  await assert.rejects(s.runs.reconcile(id, { finding: "not-applied", evidence: "x" }), /ramo deste pedido/);
   assert.ok(existsSync(path.join(run.workspace!, "soma.mjs")), "nothing was undone either");
   git(run.workspace!, "checkout", "-q", run.branch!);
   await s.runs.reconcile(id, { finding: "not-applied", evidence: "voltei o ramo" });
@@ -962,25 +972,17 @@ test("review by Codex 0.19.0, item 4: answers to one round never reach another o
   assert.deepEqual(s.runs.messages(id).map(m => m.body), ["Mongo", "PostgreSQL"]);
 });
 
-const SCREENS = (name = "Login") => JSON.stringify([{ type: "frame", name, width: 1440, height: 900, props: { fill: "#fff" }, children: [{ type: "text", text: "Entrar" }] }]);
-/** `drawing` is what the designer does; the other stages work as usual. */
-const DESIGN = (drawing: string) => `const design = /você só desenha/.test(prompt); if (design) { fs.mkdirSync("design", { recursive: true }); const draw = (text, notes = "# Telas") => { fs.writeFileSync("design/telas.json", text); fs.writeFileSync("design/especificacao.md", notes); }; ${drawing} } else ${WRITE(GOOD)}`;
-const withDesign = async (behavior: string) => {
-  const s = await setup(behavior);
-  const project = s.catalog.saveProject(s.saved.id, { ...s.saved, workflowId: "implementacao-com-design", team: s.catalog.list("agent").map(a => a.id) });
-  return { ...s, input: { ...s.input, projectId: project.id } };
-};
 test("design step: drawn, looked at, approved by a person, then followed by the code", options, async () => {
-  const s = await withDesign(DESIGN(`if (/foi recusado/.test(prompt)) draw(${JSON.stringify(SCREENS())}); else if (/com olhar crítico/.test(prompt)) { if (!fs.existsSync("design/telas/01 Login.png") && !fs.existsSync("design/telas/01 Entrada.png")) process.exit(9); draw(${JSON.stringify(SCREENS("Entrada"))}); } else if (/comentarios_do_responsavel/.test(prompt)) { draw(${JSON.stringify(SCREENS("Entrar no sistema"))}); answer({ resumo: "ajustado", pendencias: [], perguntas: [], respostas: [{ comentario: 1, decisao: "corrigido", texto: "Mudei o nome." }] }); } else draw(${JSON.stringify(SCREENS().replace("fill", "fontSizze"))});`));
+  const s = await withDesign(DESIGN(`if (/foi recusado/.test(prompt)) draw(${JSON.stringify(SCREENS())}); else if (/com olhar crítico/.test(prompt) && !/comentarios_do_responsavel/.test(prompt)) { if (!fs.existsSync("design/telas/01 Login.png") && !fs.existsSync("design/telas/01 Entrada.png")) process.exit(9); draw(${JSON.stringify(SCREENS("Entrada"))}); } else if (/comentarios_do_responsavel/.test(prompt)) { draw(${JSON.stringify(SCREENS("Entrar no sistema"))}); answer({ resumo: "ajustado", pendencias: [], perguntas: [], respostas: [{ comentario: 1, decisao: "corrigido", texto: "Mudei o nome." }] }); } else draw(${JSON.stringify(SCREENS().replace("fill", "fontSizze"))});`));
   const { id } = s.runs.create(s.input);
   let run = await s.runs.advance(id, true);
   assert.deepEqual([run.state, run.node], ["AWAITING_APPROVAL", "aprovar-design"], run.blockedReason ?? "");
   const calls = s.calls().filter(c => /você só desenha/.test(c.prompt));
-  assert.equal(calls.length, 4, "refused, fixed, improved after looking, and nothing more to change");
+  assert.equal(calls.length, 3, "refused, fixed, improved after looking once");
   assert.match(calls[0].prompt, /elementos_do_figcraft>\n\{type: rectangle/);
   assert.match(calls[1].prompt, /unknown property fontSizze/);
   assert.match(calls[2].prompt, /design\/telas\/01 Login\.png/);
-  assert.equal(s.runs.outputs(id).findLast(o => o.kind === "agent")!.body.costUsd.toFixed(1), "0.4", "every call counts");
+  assert.equal(s.runs.outputs(id).findLast(o => o.kind === "agent")!.body.costUsd.toFixed(1), "0.3", "every call counts");
   assert.match((await s.runs.file(id, "design/telas/01 Entrada.png"))!.image!, /^data:image\/png;base64,iVBOR/);
   assert.ok(!existsSync(path.join(run.workspace!, "soma.mjs")), "no code before the approval");
   // A comment on the picture goes back to the designer, not to the engineer.
@@ -1004,7 +1006,7 @@ test("design step: a design that never works leaves nothing behind, and FigCraft
   assert.equal(run.state, "BLOCKED");
   assert.match(run.blockedReason!, /não conseguiu um desenho que o FigCraft aceite.*JSON válido/);
   assert.ok(!existsSync(path.join(run.workspace!, "design")));
-  assert.equal(s.calls().filter(c => c.task === "work").length, 5, "with a limit");
+  assert.equal(s.calls().filter(c => c.task === "work").length, 3, "with a limit");
   s.figcraft.file = null;
   assert.throws(() => s.runs.create(s.input), /precisa do FigCraft/);
 });

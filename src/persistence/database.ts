@@ -7,7 +7,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, rmSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 9;
 
 /** Version 1. Later changes are upgrades, so both paths end in the same schema. */
 const SCHEMA = `
@@ -134,6 +134,46 @@ CREATE TABLE messages (
 CREATE INDEX messages_run ON messages (run_id, id);
 `;
 
+/** Version 6: rules learned from errors, kept apart from the project, the criteria of a module, why a run stopped and which one it came from. A proposal approved before arrives switched off: approving it did not turn anything on. */
+const UPGRADE_TO_6 = `
+ALTER TABLE runs ADD COLUMN source TEXT;
+ALTER TABLE runs ADD COLUMN stopped TEXT;
+UPDATE runs SET stopped=CASE WHEN uncertain=1 THEN 'incerta' WHEN blocked_reason LIKE 'A IA tem %pergunta%' THEN 'pergunta' WHEN blocked_reason LIKE 'Você interrompeu%' THEN 'interrompida' WHEN blocked_reason LIKE 'Aprovação humana negada%' OR blocked_reason LIKE 'Você não autorizou%' THEN 'negada' WHEN blocked_reason LIKE 'O limite de %' THEN 'limite' ELSE 'falha' END WHERE state='BLOCKED';
+ALTER TABLE modules ADD COLUMN criteria TEXT NOT NULL DEFAULT '';
+CREATE TABLE rules (
+  id TEXT PRIMARY KEY, incident_id TEXT NOT NULL UNIQUE, signature TEXT NOT NULL, project_id TEXT, project_name TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+  scope TEXT NOT NULL CHECK (scope IN ('projeto','todos')), active INTEGER NOT NULL, returned INTEGER NOT NULL DEFAULT 0, last_return_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE rule_log (sequence INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL REFERENCES rules (id), at INTEGER NOT NULL, message TEXT NOT NULL) STRICT;
+CREATE TRIGGER rule_log_no_update BEFORE UPDATE ON rule_log BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+CREATE TRIGGER rule_log_no_delete BEFORE DELETE ON rule_log BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+INSERT INTO rules (id, incident_id, signature, project_id, project_name, name, text, scope, active, created_at, updated_at)
+  SELECT 'r-' || lower(i.id), i.id, i.signature, i.project_id, coalesce(p.name, ''), json_extract(i.proposal, '$.name'), json_extract(i.proposal, '$.rule'), CASE WHEN i.project_id IS NULL THEN 'todos' ELSE 'projeto' END, 0, i.updated_at, i.updated_at
+  FROM incidents i LEFT JOIN projects p ON p.id=i.project_id WHERE i.proposal IS NOT NULL AND json_extract(i.proposal, '$.state')='approved';
+`;
+
+/** Version 7: the flows that the person is still drawing. Some files of format 6 were already in use without them. */
+const UPGRADE_TO_7 = `
+CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY, base INTEGER NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
+`;
+
+/** Version 8: the conversations with the AI, each about nothing yet, a project, a feature or an execution. Only one answer at a time in each. */
+const UPGRADE_TO_8 = `
+CREATE TABLE chats (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, project_id TEXT, pinned INTEGER NOT NULL DEFAULT 0, module_id TEXT, run_id TEXT, ai TEXT,
+  summary TEXT NOT NULL DEFAULT '', summary_upto INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, unknown INTEGER NOT NULL DEFAULT 0, extra TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX chats_updated ON chats (updated_at);
+CREATE TABLE chat_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE, author TEXT NOT NULL CHECK (author IN ('voce','ia','primorion')),
+  state TEXT NOT NULL CHECK (state IN ('pronta','respondendo','falhou','parada')), body TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '{}', ai TEXT, tokens INTEGER, ms INTEGER, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX chat_messages_chat ON chat_messages (chat_id, id);
+CREATE UNIQUE INDEX chat_messages_one ON chat_messages (chat_id) WHERE state='respondendo';
+`;
+
 /** Changes when another connection writes to the file. */
 const dataVersion = (db: DatabaseSync) => Number(db.prepare("PRAGMA data_version").get()!.data_version);
 const contents = (db: DatabaseSync) => JSON.stringify(db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all().map(({ type, name, sql }) =>
@@ -163,6 +203,18 @@ function keepCopy(db: DatabaseSync, file: string, old: number): string {
   } catch (error) { rmSync(copy, { force: true }); throw error; }
 }
 
+/** Version 9: the other AIs of the person that may ask things to the Primorion (its own MCP). Only the digest of each key is kept, and what was asked is never erased. */
+const UPGRADE_TO_9 = `
+CREATE TABLE mcp_keys (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, client TEXT NOT NULL, hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, may_start INTEGER NOT NULL DEFAULT 0,
+  projects TEXT NOT NULL DEFAULT '', per_hour INTEGER NOT NULL DEFAULT 20, wrote TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_at INTEGER, removed_at INTEGER
+) STRICT;
+CREATE TABLE mcp_log (id INTEGER PRIMARY KEY AUTOINCREMENT, key_id TEXT NOT NULL REFERENCES mcp_keys (id), tool TEXT NOT NULL, summary TEXT NOT NULL, outcome TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+CREATE INDEX mcp_log_key ON mcp_log (key_id, id);
+CREATE TRIGGER mcp_log_no_update BEFORE UPDATE ON mcp_log BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+CREATE TRIGGER mcp_log_no_delete BEFORE DELETE ON mcp_log BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+`;
+
 export function openDatabase(file: string): DatabaseSync {
   if (file !== ":memory:") {
     if (!path.isAbsolute(file)) throw new Error("Database path must be absolute");
@@ -178,15 +230,19 @@ export function openDatabase(file: string): DatabaseSync {
       if (copy && dataVersion(db) !== seen) throw new Error("O arquivo de dados foi alterado por outro programa durante a cópia de segurança. Nada foi mudado. Abra o Primorion de novo.");
       const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
       if (version === SCHEMA_VERSION) return;
-      if (version >= 1 && version <= 4) {
+      if (version >= 1 && version <= 8) {
         if (version === 1) db.exec(UPGRADE_TO_2);
         if (version <= 2) db.exec(UPGRADE_TO_3);
         if (version <= 3) db.exec(UPGRADE_TO_4);
-        db.exec(UPGRADE_TO_5);
+        if (version <= 4) db.exec(UPGRADE_TO_5);
+        if (version <= 5) db.exec(UPGRADE_TO_6);
+        if (version <= 6) db.exec(UPGRADE_TO_7);
+        if (version <= 7) db.exec(UPGRADE_TO_8);
+        db.exec(UPGRADE_TO_9);
         db.exec(`PRAGMA user_version=${SCHEMA_VERSION}`);
         return;
       }
-      if (version !== 0) throw new Error(`Unsupported database schema ${version}; expected ${SCHEMA_VERSION}`);
+      if (version !== 0) throw new Error(version > SCHEMA_VERSION ? `Os seus dados foram abertos por uma versão mais nova do Primorion, e esta não sabe ler o formato ${version}. Nada foi mudado. Instale a versão mais nova. A cópia de antes da troca fica na mesma pasta, em ${path.basename(file)}.formato-${SCHEMA_VERSION}.` : `O arquivo de dados está em um formato que não conheço (${version}). Nada foi mudado.`);
       if (Number(db.prepare("SELECT count(*) AS n FROM sqlite_schema").get()!.n) > 0) {
         throw new Error("Refusing to initialize a database that is not empty");
       }
@@ -195,6 +251,10 @@ export function openDatabase(file: string): DatabaseSync {
       db.exec(UPGRADE_TO_3);
       db.exec(UPGRADE_TO_4);
       db.exec(UPGRADE_TO_5);
+      db.exec(UPGRADE_TO_6);
+      db.exec(UPGRADE_TO_7);
+      db.exec(UPGRADE_TO_8);
+      db.exec(UPGRADE_TO_9);
       db.exec(`PRAGMA user_version=${SCHEMA_VERSION}`);
     }); } catch (error) {
       // Nothing was changed, so this copy says nothing that the file does not.

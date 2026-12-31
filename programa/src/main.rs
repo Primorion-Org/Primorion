@@ -4,13 +4,17 @@
 
 mod atualizar;
 mod componente;
+mod som;
 
 use std::{
     fs::File,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -28,6 +32,9 @@ const WINDOW: &str = "principal";
 /// The window with only the installer of an item.
 const BOX: &str = "caixa";
 const TRAY: &str = "bandeja";
+/// The small window beside the clock, in the place of the menu of Windows.
+const PANEL: &str = "painel";
+const PANEL_WIDTH: f64 = 256.0;
 /// Links of the local page. They are caught before any navigation, so nothing is ever requested.
 const ACTIONS: &str = "acao.harness";
 /// Told to every page before it loads: this is the window of the program. It gives no access to anything.
@@ -42,6 +49,8 @@ struct Server {
     /// A file of an item opened with two clicks while the server was still starting.
     waiting: Option<PathBuf>,
     address: Option<Url>,
+    /// What opens the page, each one once. The page alone gives nothing to who asks for it.
+    entrances: Vec<String>,
     ending: bool,
     stopped: bool,
     /// The installer of a new version, opened after the server has ended.
@@ -52,8 +61,16 @@ struct Server {
     turn: u64,
 }
 type State = Mutex<Server>;
+/// The item of the tray that says whether it starts with Windows.
+struct Along(CheckMenuItem<Wry>);
 /// The item of the tray that stops the agents and lets them work again.
 struct Agents(MenuItem<Wry>);
+/// The window beside the clock: where the icon was clicked, the height that the page asked for and whether it should be seen.
+struct Panel { at: tauri::PhysicalPosition<f64>, height: f64, wanted: bool, building: bool, opened: Option<Instant> }
+/// How long a click on the icon waits for a second one.
+const TWICE: Duration = Duration::from_millis(280);
+static CLICKS: AtomicU64 = AtomicU64::new(0);
+type PanelState = Mutex<Panel>;
 /// The menu of the tray and the item that appears first in it while there is a new version.
 struct News { menu: Menu<Wry>, item: MenuItem<Wry>, shown: Mutex<bool> }
 
@@ -75,6 +92,7 @@ fn main() {
         .plugin(tauri_plugin_autostart::Builder::new().arg("--discreto").build())
         .plugin(tauri_plugin_opener::init())
         .manage(State::default())
+        .manage(PanelState::new(Panel { at: tauri::PhysicalPosition::new(0.0, 0.0), height: 330.0, wanted: false, building: false, opened: None }))
         .setup(|app| {
             let app = app.handle();
             tray(app)?;
@@ -99,6 +117,8 @@ fn main() {
                     let _ = window.eval(format!("{MAXIMIZED}{} }}))", window.is_maximized().unwrap_or(false)));
                 }
             }
+            // Like a menu: it leaves when the person clicks elsewhere.
+            RunEvent::WindowEvent { label, event: WindowEvent::Focused(false), .. } if label == PANEL => put_away(app),
             RunEvent::Exit => {
                 // Dropping the input also asks the server to end.
                 app.state::<State>().lock().unwrap().input.take();
@@ -118,6 +138,8 @@ fn window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         .shadow(true)
         // Files dropped on the window go to the page, which shows the installer.
         .disable_drag_drop_handler()
+        // “Colar”, in the menu of the right button, reads what was copied. Only the page of the Primorion opens here, so Windows does not need to ask.
+        .enable_clipboard_access()
         .initialization_script(format!("window.primorionJanela = {{ barra: {} }};", own_bar()))
         .visible(visible)
         .background_color(behind())
@@ -188,7 +210,7 @@ fn hand_over(app: &AppHandle, file: PathBuf) {
 }
 /// Built outside the main thread: Windows would wait for itself forever.
 fn installer_box(app: &AppHandle) -> tauri::Result<()> {
-    let Some(mut url) = app.state::<State>().lock().unwrap().address.clone() else { return Ok(()) };
+    let Some(mut url) = entrance(app) else { return Ok(()) };
     let (origin, inside) = (url.origin(), app.clone());
     url.set_fragment(Some("/instalador"));
     WebviewWindowBuilder::new(app, BOX, WebviewUrl::External(url))
@@ -204,6 +226,8 @@ fn installer_box(app: &AppHandle) -> tauri::Result<()> {
         .on_new_window(move |url, _| {
             if url.host_str() == Some(ACTIONS) {
                 boxed(&inside, url.path());
+            } else {
+                open_outside(&inside, &url);
             }
             NewWindowResponse::Deny
         })
@@ -229,20 +253,29 @@ fn boxed(app: &AppHandle, what: &str) {
         }
         "/fechar-caixa" => drop(window.close()),
         _ => {
-            let Some(way) = what.strip_prefix("/abrir/").filter(|w| w.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '/' | '_'))) else { return };
-            let address = app.state::<State>().lock().unwrap().address.clone();
-            if let (true, Some(mut url)) = (in_browser(), address) {
-                url.set_fragment(Some(&format!("/{way}")));
-                return open_outside(app, &url);
+            if let Some(way) = what.strip_prefix("/abrir/") {
+                go_to(app, way);
             }
-            if let Some(main) = app.get_webview_window(WINDOW) {
-                let _ = main.eval(format!("location.hash = '#/{way}'"));
-            }
-            show(app);
         }
     }
 }
 
+/// Opens a screen, where the person chose. The way is only letters, numbers, traces and bars.
+fn go_to(app: &AppHandle, way: &str) {
+    if !way.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '/' | '_')) {
+        return;
+    }
+    if in_browser() {
+        if let Some(mut url) = entrance(app) {
+            url.set_fragment(Some(&format!("/{way}")));
+            return open_outside(app, &url);
+        }
+    }
+    if let Some(main) = app.get_webview_window(WINDOW) {
+        let _ = main.eval(format!("location.hash = '#/{way}'"));
+    }
+    show(app);
+}
 /// What the bar drawn by the Primorion asks. Only the window moves: nothing here reads or changes anything else.
 fn frame(app: &AppHandle, what: &str) {
     let Some(window) = app.get_webview_window(WINDOW) else { return };
@@ -253,6 +286,13 @@ fn frame(app: &AppHandle, what: &str) {
         "/maximizar" => window.maximize(),
         // The same as the X of Windows: the work goes on, and the icon stays in the tray.
         "/esconder" => window.hide(),
+        // The size of everything, chosen in Configurações. Only the ones that the page offers.
+        "/tamanho/80" => window.set_zoom(0.8),
+        "/tamanho/90" => window.set_zoom(0.9),
+        "/tamanho/100" => window.set_zoom(1.0),
+        "/tamanho/110" => window.set_zoom(1.1),
+        "/tamanho/125" => window.set_zoom(1.25),
+        "/tamanho/150" => window.set_zoom(1.5),
         _ => Ok(()),
     };
 }
@@ -304,11 +344,49 @@ fn behind() -> Color {
 fn is_local_page(url: &Url) -> bool {
     url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost") || url.as_str() == "about:blank"
 }
+/// The address of the server with an entrance, taken from the ones that it gave. It is told, and gives another.
+fn entrance(app: &AppHandle) -> Option<Url> {
+    let state = app.state::<State>();
+    let mut server = state.lock().unwrap();
+    let mut url = server.address.clone()?;
+    if !server.entrances.is_empty() {
+        let code = server.entrances.remove(0);
+        url.query_pairs_mut().append_pair("entrada", &code);
+        if let Some(input) = server.input.as_mut() {
+            let _ = input.write_all(format!("entrada {code}\n").as_bytes());
+            let _ = input.flush();
+        }
+    }
+    Some(url)
+}
 /// Only web pages go to the browser: a page must not open programs or files.
 fn open_outside(app: &AppHandle, url: &Url) {
-    if matches!(url.scheme(), "http" | "https") {
-        let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    if !matches!(url.scheme(), "http" | "https") {
+        return;
     }
+    // Outside the main thread, that at this moment is still answering the page that asked.
+    let (app, url) = (app.clone(), url.to_string());
+    thread::spawn(move || {
+        if !by_explorer(&url) {
+            let _ = app.opener().open_url(&url, None::<&str>);
+        }
+    });
+}
+/// Windows opens the address in the browser of the person, in a process of its own. The Explorer misreads the ones with parameters, that go by the handler of addresses.
+#[cfg(windows)]
+fn by_explorer(url: &str) -> bool {
+    if url.contains('#') {
+        return false;
+    }
+    let windows = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()));
+    if url.contains(['?', '&', ',', '=']) {
+        return Command::new(windows.join("System32").join("rundll32.exe")).arg("url.dll,FileProtocolHandler").arg(url).spawn().is_ok();
+    }
+    Command::new(windows.join("explorer.exe")).arg(url).spawn().is_ok()
+}
+#[cfg(not(windows))]
+fn by_explorer(_: &str) -> bool {
+    false
 }
 
 /// Started with Windows: only the icon in the tray.
@@ -317,11 +395,12 @@ fn quiet() -> bool {
 }
 /// The person asked for the Primorion: it opens where they chose. While there is no address yet, the window says what happens.
 fn open(app: &AppHandle) {
-    let address = app.state::<State>().lock().unwrap().address.clone();
-    match address {
-        Some(url) if in_browser() => open_outside(app, &url),
-        _ => show(app),
+    if in_browser() {
+        if let Some(url) = entrance(app) {
+            return open_outside(app, &url);
+        }
     }
+    show(app);
 }
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW) {
@@ -343,6 +422,7 @@ fn encoded(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 fn failed(app: &AppHandle, reason: &str) {
+    renew_panel(app);
     hint(app, "Primorion: não abriu");
     page(app, &format!("erro={}", encoded(reason)));
     show(app);
@@ -370,6 +450,8 @@ fn command(app: &AppHandle) -> Result<Command, String> {
     }
     let folder = data_folder();
     let _ = std::fs::create_dir_all(&folder);
+    // What the last opening wrote is the proof of why it closed: it is kept once.
+    let _ = std::fs::rename(folder.join("programa.log"), folder.join("programa.anterior.log"));
     let mut command = Command::new(node);
     command
         .arg("--disable-warning=ExperimentalWarning")
@@ -436,22 +518,29 @@ fn start(app: &AppHandle) {
                     let waiting = {
                         let state = app.state::<State>();
                         let mut server = state.lock().unwrap();
-                        server.address = Some(url.clone());
+                        server.address = Some(url);
+                        server.entrances = told["entradas"].as_str().unwrap_or("").split_whitespace().map(str::to_owned).collect();
                         server.waiting.take()
                     };
+                    later(&app, renew_panel);
                     if let Some(file) = waiting {
                         hand_over(&app, file);
                     }
                     later(&app, move |app| {
                         hint(app, &format!("Primorion {version}: aberto"));
-                        if let Some(window) = app.get_webview_window(WINDOW) {
+                        if let (Some(window), Some(url)) = (app.get_webview_window(WINDOW), entrance(app)) {
                             let _ = window.set_background_color(Some(behind()));
-                            let _ = window.navigate(url.clone());
+                            let _ = window.navigate(url);
                         }
                         if in_browser() && !quiet() {
-                            open_outside(app, &url);
+                            open(app);
                         }
                     });
+                }
+                Some("entrada") => {
+                    if let Some(code) = told["codigo"].as_str() {
+                        app.state::<State>().lock().unwrap().entrances.push(code.to_owned());
+                    }
                 }
                 Some(state @ ("parado" | "trabalhando")) => {
                     let stopped = state == "parado";
@@ -485,6 +574,14 @@ fn start(app: &AppHandle) {
                         }
                     }
                 }
+                Some("som") => {
+                    let (now, quiet) = (told["agora"] == "sim", told["quieto"] == "sim");
+                    // A window that is hidden or minimized never has the focus.
+                    let in_front = || app.webview_windows().values().any(|w| w.is_focused().unwrap_or(false));
+                    if now || !(quiet && in_front()) {
+                        som::play(told["qual"].as_str().unwrap_or(""), told["volume"].as_str().unwrap_or(""), now);
+                    }
+                }
                 Some("versao-nova") => {
                     // It comes from the server: only a version number goes to the menu.
                     let version: String = told["versao"].as_str().unwrap_or("").chars().filter(|c| c.is_ascii_digit() || *c == '.').take(24).collect();
@@ -509,6 +606,7 @@ fn start(app: &AppHandle) {
         }
         server.input = None;
         server.address = None;
+        server.entrances.clear();
         drop(server);
         later(&app, move |app| failed(app, &reason));
     });
@@ -589,55 +687,268 @@ fn news(app: &AppHandle, version: &str) {
     }
 }
 
+/// The window beside the clock is drawn again: by the program while there is no server, and by the server after it answers.
+fn renew_panel(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(PANEL) {
+        let seen = window.is_visible().unwrap_or(false);
+        let _ = window.destroy();
+        // Whoever has it open keeps it open, now with everything in it.
+        if seen {
+            let app = app.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(200));
+                later(&app, |app| {
+                    app.state::<PanelState>().lock().unwrap().wanted = true;
+                    prepare_panel(app);
+                });
+            });
+        }
+    }
+}
+/// The menu of Windows is only for a computer where our window could not be made.
+fn menu_of_windows(app: &AppHandle, on: bool) {
+    if !cfg!(windows) {
+        return;
+    }
+    if let (Some(tray), Some(news)) = (app.tray_by_id(TRAY), app.try_state::<News>()) {
+        let _ = tray.set_menu(if on { Some(news.menu.clone()) } else { None });
+    }
+}
+fn put_away(app: &AppHandle) {
+    app.state::<PanelState>().lock().unwrap().wanted = false;
+    if let Some(window) = app.get_webview_window(PANEL) {
+        let _ = window.hide();
+    }
+}
+/// Where the window goes: beside the icon, inside the screen and out of the bar of Windows, wherever the bar is. In pixels of the screen.
+fn beside(at: (f64, f64), size: (f64, f64), area: (f64, f64, f64, f64), gap: f64) -> (f64, f64) {
+    let (left, top, right, bottom) = area;
+    let x = (at.0 - size.0 / 2.0).min(right - size.0 - gap).max(left + gap);
+    let y = if at.1 > (top + bottom) / 2.0 { at.1.min(bottom) - size.1 - gap } else { at.1.max(top) + gap };
+    (x, y.min(bottom - size.1 - gap).max(top + gap))
+}
+fn place(app: &AppHandle) {
+    let (at, height, wanted) = {
+        let state = app.state::<PanelState>();
+        let panel = state.lock().unwrap();
+        (panel.at, panel.height, panel.wanted)
+    };
+    let Some(window) = app.get_webview_window(PANEL).filter(|_| wanted) else { return };
+    let monitors = window.available_monitors().unwrap_or_default();
+    let inside = |m: &&tauri::Monitor| {
+        let (p, s) = (m.position(), m.size());
+        at.x >= p.x as f64 && at.x < p.x as f64 + s.width as f64 && at.y >= p.y as f64 && at.y < p.y as f64 + s.height as f64
+    };
+    if let Some(screen) = monitors.iter().find(inside).or(monitors.first()) {
+        let (scale, area) = (screen.scale_factor(), screen.work_area());
+        let size = (PANEL_WIDTH * scale, height * scale);
+        let (x0, y0) = (area.position.x as f64, area.position.y as f64);
+        let (x, y) = beside((at.x, at.y), size, (x0, y0, x0 + area.size.width as f64, y0 + area.size.height as f64), 8.0 * scale);
+        let _ = window.set_position(tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32));
+        let _ = window.set_size(tauri::PhysicalSize::new(size.0.round() as u32, size.1.round() as u32));
+    }
+    if !window.is_visible().unwrap_or(false) {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+/// Asked for with the right button. The page reads again what is happening while the window is already there.
+fn panel(app: &AppHandle, at: tauri::PhysicalPosition<f64>) {
+    {
+        let state = app.state::<PanelState>();
+        let mut panel = state.lock().unwrap();
+        panel.at = at;
+        panel.wanted = true;
+    }
+    if app.get_webview_window(PANEL).is_some() {
+        tell_panel(app);
+        place(app);
+    } else {
+        prepare_panel(app);
+    }
+}
+fn tell_panel(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(PANEL) {
+        let _ = window.eval(format!("dispatchEvent(new CustomEvent('primorion-bandeja', {{ detail: {{ junto: {} }} }}))", app.autolaunch().is_enabled().unwrap_or(false)));
+    }
+}
+/// Built outside the main thread, as the one of the installer. It starts when the mouse arrives at the icon, so that it is ready at the click.
+fn prepare_panel(app: &AppHandle) {
+    if app.get_webview_window(PANEL).is_some() || std::mem::replace(&mut app.state::<PanelState>().lock().unwrap().building, true) {
+        return;
+    }
+    let (app, address) = (app.clone(), entrance(app));
+    thread::spawn(move || {
+        let (origin, inside) = (address.as_ref().map(Url::origin), app.clone());
+        let page = match address {
+            Some(mut url) => {
+                url.set_fragment(Some("/bandeja"));
+                WebviewUrl::External(url)
+            }
+            // The server has not answered yet, or did not open: a page of the program, with what can be done without it.
+            None => WebviewUrl::App(format!("bandeja.html#{}", look()).into()),
+        };
+        let built = WebviewWindowBuilder::new(&app, PANEL, page)
+            .title("Primorion")
+            .inner_size(PANEL_WIDTH, 240.0)
+            .resizable(false)
+            .decorations(false)
+            // Windows 10 paints the place of the shadow white around a window that cannot be resized. The page draws its own line.
+            .shadow(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .visible(false)
+            .background_color(behind())
+            .on_navigation(move |url| origin.as_ref().map_or_else(|| is_local_page(url), |o| url.origin() == *o))
+            .on_document_title_changed(|window, title| {
+                if let Some(height) = title.strip_prefix("bandeja ").and_then(|h| h.parse().ok()) {
+                    later(window.app_handle(), move |app| measured(app, height));
+                }
+            })
+            .on_new_window(move |url, _| {
+                if url.host_str() == Some(ACTIONS) {
+                    let what = url.path().to_owned();
+                    later(&inside, move |app| from_panel(app, &what));
+                }
+                NewWindowResponse::Deny
+            })
+            .build();
+        app.state::<PanelState>().lock().unwrap().building = false;
+        if built.is_err() {
+            later(&app, |app| menu_of_windows(app, true));
+        }
+    });
+}
+/// The page is drawn, and this is the height that it needs.
+fn measured(app: &AppHandle, height: u16) {
+    app.state::<PanelState>().lock().unwrap().height = f64::from(height.clamp(120, 700));
+    if app.get_webview_window(PANEL).is_some_and(|w| !w.is_visible().unwrap_or(false)) {
+        tell_panel(app);
+    }
+    place(app);
+}
+/// What the window beside the clock asks. Only these words are known.
+fn from_panel(app: &AppHandle, what: &str) {
+    match what {
+        "/bandeja/fechar" => put_away(app),
+        "/bandeja/junto" => {
+            choose(app, "junto");
+            tell_panel(app);
+        }
+        "/bandeja/abrir" | "/bandeja/navegador" | "/bandeja/desligar" => {
+            put_away(app);
+            choose(app, &what["/bandeja/".len()..]);
+        }
+        _ => {
+            if let Some(way) = what.strip_prefix("/bandeja/ir/") {
+                put_away(app);
+                go_to(app, way);
+            }
+        }
+    }
+}
+fn choose(app: &AppHandle, what: &str) {
+    match what {
+        // The notice with the buttons is on every screen of the Primorion.
+        "abrir" | "versao" => open(app),
+        "navegador" => {
+            if let Some(url) = entrance(app) {
+                open_outside(app, &url);
+            }
+        }
+        "junto" => {
+            let auto = app.autolaunch();
+            let on = auto.is_enabled().unwrap_or(false);
+            let _ = if on { auto.disable() } else { auto.enable() };
+            if let Some(item) = app.try_state::<Along>() {
+                let _ = item.0.set_checked(auto.is_enabled().unwrap_or(false));
+            }
+        }
+        "desligar" => end_calmly(app),
+        "agentes" => {
+            let state = app.state::<State>();
+            let mut server = state.lock().unwrap();
+            let order: &[u8] = if server.stopped { b"religar\n" } else { b"parar\n" };
+            if let Some(input) = server.input.as_mut() {
+                let _ = input.write_all(order);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
     let along = CheckMenuItem::with_id(app, "junto", "Iniciar com o Windows", true, app.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
     let agents = MenuItem::with_id(app, "agentes", "Parar os agentes", false, None::<&str>)?;
     app.manage(Agents(agents.clone()));
+    app.manage(Along(along.clone()));
     let line = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(
         app,
-        &[&item("abrir", "Abrir o Primorion")?, &item("navegador", "Abrir no navegador")?, &line()?, &along, &line()?, &agents, &item("desligar", "Desligar o Primorion")?],
+        &[&item("abrir", "Abrir o Primorion")?, &item("navegador", "Abrir no navegador")?, &line()?, &along, &line()?, &agents, &item("desligar", "Encerrar o Primorion")?],
     )?;
     app.manage(News { menu: menu.clone(), item: item("versao", "Atualizar")?, shown: Mutex::new(false) });
     let mut icon = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .tooltip("Primorion")
-        .on_menu_event(move |app, event| match event.id.as_ref() {
-            // The notice with the buttons is on every screen of the Primorion.
-            "abrir" | "versao" => open(app),
-            "navegador" => {
-                let address = app.state::<State>().lock().unwrap().address.clone();
-                if let Some(url) = address {
-                    open_outside(app, &url);
-                }
-            }
-            "junto" => {
-                let auto = app.autolaunch();
-                let on = auto.is_enabled().unwrap_or(false);
-                let _ = if on { auto.disable() } else { auto.enable() };
-                let _ = along.set_checked(auto.is_enabled().unwrap_or(false));
-            }
-            "desligar" => end_calmly(app),
-            "agentes" => {
-                let state = app.state::<State>();
-                let mut server = state.lock().unwrap();
-                let order: &[u8] = if server.stopped { b"religar\n" } else { b"parar\n" };
-                if let Some(input) = server.input.as_mut() {
-                    let _ = input.write_all(order);
-                }
-            }
-            _ => {}
-        })
+        .on_menu_event(|app, event| choose(app, event.id.as_ref()))
         .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                open(tray.app_handle());
+            let app = tray.app_handle();
+            let ours = cfg!(windows) && {
+                let state = app.state::<State>();
+                let server = state.lock().unwrap();
+                !server.ending
+            };
+            match event {
+                TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
+                    CLICKS.fetch_add(1, Ordering::SeqCst);
+                    app.state::<PanelState>().lock().unwrap().opened = Some(Instant::now());
+                    put_away(app);
+                    open(app);
+                }
+                // One click waits to know whether a second one comes. The end of the second also arrives as a click, and is ignored.
+                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, position, .. } if ours => {
+                    if app.state::<PanelState>().lock().unwrap().opened.is_some_and(|t| t.elapsed() < TWICE * 2) {
+                        return;
+                    }
+                    let (app, mine) = (app.clone(), CLICKS.fetch_add(1, Ordering::SeqCst) + 1);
+                    thread::spawn(move || {
+                        thread::sleep(TWICE);
+                        if CLICKS.load(Ordering::SeqCst) == mine {
+                            later(&app, move |app| panel(app, position));
+                        }
+                    });
+                }
+                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => open(app),
+                TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Up, position, .. } if ours => panel(app, position),
+                TrayIconEvent::Enter { .. } if ours => prepare_panel(app),
+                _ => {}
             }
         });
     if let Some(image) = app.default_window_icon() {
         icon = icon.icon(image.clone());
     }
     icon.build(app)?;
+    menu_of_windows(app, false);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::beside;
+
+    #[test]
+    fn the_window_stays_inside_the_screen_and_out_of_the_bar() {
+        let area = (0.0, 0.0, 1920.0, 1040.0);
+        // The usual one: the bar below and the icon near the corner.
+        assert_eq!(beside((1850.0, 1060.0), (316.0, 330.0), area, 8.0), (1596.0, 702.0));
+        // In the box of hidden icons, above the bar.
+        assert_eq!(beside((1500.0, 980.0), (316.0, 330.0), area, 8.0), (1342.0, 642.0));
+        // The bar above.
+        assert_eq!(beside((1850.0, 20.0), (316.0, 330.0), (0.0, 40.0, 1920.0, 1080.0), 8.0), (1596.0, 48.0));
+        // The second screen, at the left of the first, with the bar at its side.
+        assert_eq!(beside((-1900.0, 1000.0), (316.0, 330.0), (-1860.0, 0.0, 0.0, 1080.0), 8.0), (-1852.0, 662.0));
+    }
 }

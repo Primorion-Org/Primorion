@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { FACTORY } from "../catalog/factory.ts";
 
 const DATABASE = "agent-harness.sqlite";
 const PROOFS = ["verificacao.json", "verificacao-codex.json"] as const;
@@ -24,7 +25,12 @@ function unused(file: string): boolean {
   try {
     try { owner.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE"); } catch { return false; }
     const db = new DatabaseSync(file);
-    try { return ["projects", "runs"].every(table => !db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get()); } catch { return false; } finally { db.close(); }
+    try {
+      if (["projects", "runs"].some(table => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get())) return false;
+      // Something made or changed by the person: an item that is not of the factory, a second version, a theme, a removal.
+      if (db.prepare("SELECT kind, id, version FROM revisions").all().some(r => Number(r.version) > 1 || !FACTORY.has(`${r.kind}/${r.id}`))) return false;
+      return !db.prepare("SELECT 1 FROM settings WHERE key IN ('themes','gone','origins','author','projectsRoot') AND value NOT IN ('','[]','{}') LIMIT 1").get();
+    } catch { return false; } finally { db.close(); }
   } finally { owner.close(); }
 }
 
@@ -46,7 +52,10 @@ export function bringFormerData(from = formerDataFolder(), to = dataFolder()): b
     } finally { copy.close(); }
     for (const name of PROOFS) if (existsSync(path.join(from, name)) && !existsSync(path.join(to, name))) copyFileSync(path.join(from, name), path.join(to, name));
     // Last: a database in place means that the copy is complete. A journal left by the unused one must not reach it.
-    for (const end of ["", "-wal", "-shm"]) rmSync(`${target}${end}`, { force: true });
+    // Even one that looks unused is kept aside, with its journal, and never erased.
+    let aside = `${target}.antes-da-copia`;
+    for (let n = 2; existsSync(aside); n++) aside = `${target}.antes-da-copia-${n}`;
+    for (const end of ["", "-wal", "-shm"]) if (existsSync(`${target}${end}`)) renameSync(`${target}${end}`, `${aside}${end}`);
     renameSync(partial, target);
     return true;
   } finally { owner.close(); }

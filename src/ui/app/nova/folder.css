@@ -1,0 +1,21 @@
+.folder-pick { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 16px 20px; }
+.folder-pick nav { display: flex; flex-direction: column; gap: 2px; padding-right: 14px; border-right: 1px solid var(--line); }
+.folder-pick nav button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; text-align: left; }
+.folder-pick nav button:hover, .folder-pick .inside button:hover { background: var(--soft); }
+.folder-pick nav [aria-current] { background: var(--soft); font-weight: 600; }
+.folder-pick nav .native { margin-top: auto; color: var(--muted); font-size: 13px; }
+.folder-pick section { display: flex; flex-direction: column; gap: 10px; height: min(420px, calc(100dvh - 250px)); min-width: 0; }
+.folder-pick .way-bar { display: flex; align-items: center; gap: 8px; min-height: 38px; flex: none; }
+.folder-pick .way-bar input { flex: 1; min-width: 0; } .folder-pick .way-bar .link { flex: none; font-size: 13px; }
+.folder-pick .way-bar ol { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; list-style: none; margin: 0; padding: 0; }
+.folder-pick .way-bar li { display: flex; align-items: center; min-width: 0; max-width: 100%; } .folder-pick .way-bar li + li::before { content: "›"; color: var(--muted); }
+.folder-pick .way-bar li > * { padding: 4px 7px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-pick .way-bar li button { color: var(--muted); } .folder-pick .way-bar li button:hover { background: var(--soft); color: var(--ink); }
+.folder-pick .tools { display: flex; gap: 8px; flex: none; } .folder-pick .tools input { flex: 1; min-width: 0; } .folder-pick .tools button { flex: none; }
+.folder-pick .inside { flex: 1; min-height: 90px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 6px; display: flex; flex-direction: column; }
+.folder-pick .inside button { flex: none; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 7px; text-align: left; }
+.folder-pick .inside span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-pick .inside small { color: var(--muted); } .folder-pick .inside .ico:last-child { opacity: .45; } .folder-pick .inside p { margin: auto; color: var(--muted); }
+.folder-pick footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin: 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.folder-pick footer p { flex: 1; min-width: 0; margin: 0; } .folder-pick footer small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) { .folder-pick { grid-template-columns: minmax(0, 1fr); } .folder-pick nav { flex-direction: row; flex-wrap: wrap; border: 0; padding: 0; } .folder-pick nav .native { margin: 0; } .folder-pick .tools, .folder-pick footer { flex-wrap: wrap; } .folder-pick section { height: auto; } .folder-pick .inside { max-height: 40vh; } }

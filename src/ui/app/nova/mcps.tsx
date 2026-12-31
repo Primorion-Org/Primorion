@@ -1,0 +1,65 @@
+/** MCPs: what they are, the ones that are here and the ones of the other programs of this computer. The commands stay under “Detalhes técnicos”. */
+import { useEffect, useState, type ReactNode } from "react";
+import { describeMcp, groupMcps, hiddenMcps, type McpGroup } from "../../../integrations/mcp/known.ts";
+import { api, type FoundMcp, type Mcp, type Revision } from "../api.ts";
+import { Dialog, Empty, useApp, Go } from "../ui.tsx";
+import { Icon } from "./icons.tsx";
+import { Skeleton } from "./motion.tsx";
+import type { McpResult } from "../../../catalog/mcps.ts";
+import { McpOwnStatus, McpStatus, McpTry, useMcps, when } from "./mcp-connect.tsx";
+import { mcpHere } from "../../../catalog/mcps.ts";
+import { McpLeaving } from "./own.tsx";
+import { PieceTile } from "./piece.tsx";
+import { StudioHead } from "./studio.tsx";
+import { useView, ViewSwitch } from "./view.tsx";
+
+const SHOW = [["", "Todos"], ["aqui", "Instalados"], ["conectar", "Para instalar"], ["achados", "Neste computador"], ["escondidos", "Escondidos"]] as const;
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const listed = (names: readonly string[]) => names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names.at(-1)}` : names[0] ?? "";
+type Way = McpGroup["ways"][number];
+function Tech({ ways, http }: { ways: readonly Way[]; http: boolean }) {
+  return <div className="mcp-tech">{ways.map((w, i) => <dl key={i}>{w.source && <><dt>Configurado em</dt><dd>{w.source}</dd></>}<dt>{http ? "Endereço" : "O que abre"}</dt><dd><code>{w.target}</code></dd>{w.variables.length > 0 && <><dt>Configurações que ele pede</dt><dd><code>{w.variables.join(", ")}</code><br /><small>Só os nomes. O Primorion não lê os valores.</small></dd></>}</dl>)}</div>;
+}
+/** Everything that can be done is in the line itself. The details open under it, by the same button that closes them. */
+function Line({ title, about, note, tech, boxed, status, tools, children }: { /** What is done rarely, as small buttons at the left. */ tools: ReactNode; /** Whether it is connected, beside the name and never among the buttons. */ status?: ReactNode; title: string; about: string; note: string; tech: ReactNode; /** Among cards: opening inside one would stretch the ones beside it. */ boxed: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <article className="card mcp" aria-label={title}><div className="mcp-line"><PieceTile kind="mcp" size={46} /><div className="grow"><span className="con-name"><b>{title}</b>{status}</span><span>{about}</span><small>{note}</small></div><span className="mcp-does"><span className="small-tools">{tools}<button className="icon" aria-label="Detalhes" aria-expanded={open} title={open ? "Fechar os detalhes técnicos" : "Detalhes: o que ele abre e onde está configurado"} onClick={() => setOpen(!open)}><Icon name="list" /></button></span>{children}</span></div>{open && (boxed ? <Dialog title={title} onClose={() => setOpen(false)}>{tech}</Dialog> : tech)}</article>;
+}
+/** What was found last, so that coming back does not begin empty. */
+let lastFound: readonly McpGroup[] | null = null, lastOwn: Readonly<Record<string, McpResult>> = {};
+export function McpList() {
+  const { state, go, act, busy } = useApp(), hidden = hiddenMcps(state.settings);
+  const [found, setFound] = useState<readonly McpGroup[] | string | null>(lastFound), [own, setOwn] = useState(lastOwn), [trying, setTrying] = useState<Revision<"mcp"> | null>(null), [show, setShow] = useState<(typeof SHOW)[number][0]>(""), [search, setSearch] = useState("");
+  const [removing, setRemoving] = useState<Revision<"mcp"> | null>(null), [said, setSaid] = useState<Readonly<{ text: string; undo: () => Promise<unknown> }> | null>(null);
+  const read = () => void api<readonly FoundMcp[]>("mcps/found").then(f => { lastFound = groupMcps(f); setFound(lastFound); }, e => setFound(e.message)), load = () => { setFound(null); read(); };
+  const tested = () => void api<Readonly<Record<string, McpResult>>>("mcps/own").then(o => { lastOwn = o; setOwn(o); }, () => {});
+  useEffect(() => { read(); tested(); }, []);
+  const fits = (...t: string[]) => plain(t.join(" ")).includes(plain(search.trim())), here = (g: McpGroup) => state.mcps.some(m => g.ways.some(w => w.target === m.body.target));
+  const groups = Array.isArray(found) ? found as readonly McpGroup[] : [], mine = state.mcps.filter(m => { const d = describeMcp(m.body.name, m.body.target); return fits(m.body.name, d.title, d.about); });
+  const others = groups.filter(g => { const d = describeMcp(g.name, g.target); return !here(g) && fits(g.name, d.title, d.about, g.sources.join(" ")); }).sort((a, b) => Number(!!describeMcp(a.name, a.target).inner) - Number(!!describeMcp(b.name, b.target).inner));
+  const known = useMcps();
+  // Only what almost every project uses is offered here. The others are in the Loja.
+  const ready = (known.list ?? []).filter(m => m.id === "navegador" && !mcpHere(m, state.mcps) && fits(m.name, m.summary, m.group)), off = others.filter(g => hidden.includes(g.key)), seen = others.filter(g => !hidden.includes(g.key)), count = { "": mine.length + ready.length + seen.length, aqui: mine.length, conectar: ready.length, achados: seen.length, escondidos: off.length };
+  const [view, setView] = useView("mcps", ["list", "cards"]);
+  const hide = (g: McpGroup, away: boolean, title: string) => act(() => api("preferences", { mcp: g.key, hidden: away })).then(ok => { if (ok) setSaid(away ? { text: `${title} saiu da lista. Nada mudou no programa de onde ele veio.`, undo: () => api("preferences", { mcp: g.key, hidden: false }) } : null); });
+  const add = (g: McpGroup, title: string) => { let saved: Revision<"mcp">; void act(async () => { saved = await api<Revision<"mcp">>("mcps", { id: null, expectedVersion: 0, body: { name: title.slice(0, 80), transport: g.transport, target: g.target, scope: "", enabled: false, tools: [] } satisfies Mcp }); }).then(ok => { if (ok) setSaid({ text: `${title}: instalado. Nada mudou no ${g.sources[0]}.`, undo: () => api(`mcps/${saved.id}/remove`, {}) }); }); };
+  const line = (g: McpGroup, away: boolean) => { const d = describeMcp(g.name, g.target), same = [...others].filter(o => describeMcp(o.name, o.target).title === d.title).length > 1, title = same && plain(d.title) !== plain(g.name) ? `${d.title} (${g.name})` : d.title;
+    return <Line boxed={view === "cards"} key={g.key} title={title} about={d.about} note={`Achado no ${listed(g.sources)}`} tech={<Tech ways={g.ways} http={g.transport === "http"} />} tools={<button className="icon" disabled={busy} aria-label={away ? "Mostrar de novo" : "Esconder"} title={away ? "Volta para a lista" : "Esconder: sai só desta lista. Nada muda no outro programa."} onClick={() => void hide(g, !away, title)}><Icon name={away ? "eye" : "eye-off"} /></button>}>
+      {!away && <button className={d.inner ? "secondary" : "primary"} disabled={busy} aria-label={`Instalar ${title}`} onClick={() => add(g, title)}>Instalar</button>}</Line>; };
+  return <><StudioHead on="mcps"><button className="secondary" onClick={() => go("loja/mcps")}><Icon name="store" />Mais na Loja</button><button className="primary" onClick={() => go("mcps/novo")}><Icon name="plus" />Adicionar outro</button></StudioHead>
+    <div className="toolbar"><label className="search"><Icon name="search" /><input type="search" aria-label="Buscar MCP" placeholder="Buscar MCP" value={search} onChange={e => setSearch(e.target.value)} /></label>
+      <span className="seg" role="group" aria-label="Quais MCPs">{SHOW.filter(([key]) => !key || key === show || count[key] > 0).map(([key, label]) => <button key={key} aria-pressed={show === key} onClick={() => setShow(key)}>{label} <small>{count[key]}</small></button>)}</span><ViewSwitch view={view} views={["cards", "list"]} onChange={setView} /></div>
+    {said && <p className="notice info row" role="status"><span className="grow">{said.text}</span><button className="link" disabled={busy} onClick={() => void act(said.undo).then(ok => { if (ok) setSaid(null); })}>Desfazer</button><button className="icon" aria-label="Dispensar" onClick={() => setSaid(null)}>✕</button></p>}
+    {["", "aqui"].includes(show) && <section className={`mcps ${view}`}><header><div><h2>Instalados</h2><p>Os que você escolheu para o Primorion.</p></div></header>
+      {mine.length ? mine.map(m => { const offer = (known.list ?? []).find(o => mcpHere(o, [m])), d = offer ? { about: offer.summary } : describeMcp(m.body.name, m.body.target), who = state.agents.filter(a => a.body.mcps.includes(m.id)).map(a => a.body.name); const flux = /dbflux/i.test(`${m.body.name} ${m.body.target}`), at = offer ? offer.result?.at : own[m.id]?.at, marked = who.length ? `Marcado para ${listed(who)}` : "Nenhum agente marcado ainda";
+        return <Line boxed={view === "cards"} key={m.id} title={m.body.name} about={d.about} status={offer ? offer.launch && <McpStatus of={offer} /> : known.list && <McpOwnStatus of={own[m.id]} />} note={[at ? `Testado em ${when(at)}${offer?.kept.length ? ", com a chave guardada neste computador" : ""}` : "", marked].filter(Boolean).join(". ")} tech={<Tech ways={[{ source: "", target: m.body.target, variables: [] }]} http={m.body.transport === "http"} />} tools={<><button className="icon" aria-label={`Desinstalar ${m.body.name}`} title="Desinstalar" onClick={() => setRemoving(m)}><Icon name="trash" /></button>{!offer && <button className="icon" aria-label={`Editar ${m.body.name}`} title="Editar" onClick={() => go(`mcps/${m.id}`)}><Icon name="pen" /></button>}</>}>
+          {offer ? <><button className={offer.saved ? "secondary" : "primary"} aria-label={`${offer.saved ? "Ver a conexão" : "Conectar"}: ${m.body.name}`} onClick={() => go(`mcps/conectar-${offer.id}`)}>{offer.saved ? "Ver a conexão" : "Conectar"}</button></> : <>{flux && <button className="secondary" title="É por aqui que as conversas leem os seus bancos, só leitura" onClick={() => go("configuracoes/conexoes")}>Ligar um banco</button>}<button className={own[m.id] ? "secondary" : "primary"} aria-label={`Testar: ${m.body.name}`} onClick={() => setTrying(m)}>Testar</button></>}</Line>; }) : <div className="card empty"><strong>{search.trim() ? "Nenhum com esse nome" : "Nenhum ainda"}</strong>{!search.trim() && <p>Instale um dos que aparecem abaixo, ou escolha na Loja.</p>}</div>}</section>}
+    {["", "conectar"].includes(show) && (ready.length > 0 || show === "conectar") && <section className={`mcps ${view}`}><header><div><h2>Para instalar</h2><p>O que quase todo projeto usa. Banco de dados, notas, código e outros estão na Loja.</p></div><button className="secondary" onClick={() => go("loja/mcps")}>Ver todos na Loja</button></header>
+      {ready.length ? ready.map(m => <article key={m.id} className="card mcp" aria-label={m.name}><div className="mcp-line"><PieceTile kind="mcp" size={46} /><div className="grow"><b>{m.name}</b><span>{m.summary}</span><small>{m.group}{m.official ? `. Feito por ${m.maker}` : `. Da comunidade`}</small></div><span className="mcp-does"><button className="secondary" onClick={() => go(`mcps/conectar-${m.id}`)}>Saber mais</button><button className="primary" disabled={busy} aria-label={`Instalar ${m.name}`} onClick={() => void act(() => api(`mcps/install/${m.id}`, {}), `${m.name}: instalado.`).then(ok => { if (ok) go(`mcps/conectar-${m.id}`); })}>Instalar</button></span></div></article>) : <div className="card empty"><strong>Nenhum com esse nome</strong></div>}</section>}
+    {["", "achados"].includes(show) && <section className={`mcps ${view}`}><header><div><h2>Achados neste computador</h2><p>Você já usa em outros programas. Instalar aqui não muda nada neles.</p></div><button className="secondary" disabled={found === null} onClick={load}>{found === null ? "Procurando…" : "Procurar de novo"}</button></header>
+      {found === null ? <Skeleton kind="items" rows={2} label="Procurando" /> : typeof found === "string" ? <p className="notice bad">{found}</p> : seen.length ? seen.map(g => line(g, false)) : <div className="card empty"><strong>{off.length || groups.length ? "Nenhum outro para mostrar" : "Nenhum encontrado"}</strong><p>O Primorion olha no Claude, Codex, VS Code, Cursor, Gemini, Antigravity e nos seus projetos.</p></div>}</section>}
+    {show === "escondidos" && <section className={`mcps ${view}`}><header><div><h2>Escondidos</h2><p>Você tirou da lista. Eles continuam funcionando nos outros programas.</p></div></header>{off.length ? off.map(g => line(g, true)) : <div className="card empty"><strong>Nenhum escondido</strong></div>}</section>}
+    {trying && <McpTry of={{ id: trying.id, name: trying.body.name, target: trying.body.target, http: trying.body.transport === "http" }} last={own[trying.id]} onClose={() => setTrying(null)} onDone={tested} />}
+    {removing && <McpLeaving id={removing.id} onClose={() => setRemoving(null)} />}</>;
+}
+export const McpGone = () => <><StudioHead on="mcps" /><div className="card"><Empty title="MCP não encontrado"><Go to="mcps">Ver os MCPs</Go></Empty></div></>;

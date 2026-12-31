@@ -99,12 +99,16 @@ test("verification runs once at a time, shows its lines and ends with the server
   const { environment } = computer(t, {}, { scripts });
   const db = openDatabase(":memory:");
   const state = () => environment.report(db, "x", NOTHING).verification!;
+  const all = () => environment.report(db, "x", NOTHING);
   environment.verify("claude");
-  assert.equal(environment.verify("codex").tool, "claude", "a second click does not start another");
-  await until(() => !state().running);
-  assert.deepEqual([state().ok, state().lines], [false, ["OK    Pasta: presa"]]);
-  environment.verify("codex");
-  await until(() => state().lines.length === 1);
+  assert.equal(environment.verify("codex").tool, "claude", "a second click does not start another: it waits in line");
+  environment.verify("codex"); environment.verify("claude"); environment.verify("gemini");
+  assert.deepEqual(all().queue, ["codex", "gemini"], "once each");
+  environment.unqueue("gemini");
+  await until(() => !!all().verifications.claude?.ended);
+  assert.deepEqual([all().verifications.claude!.ok, all().verifications.claude!.lines], [false, ["OK    Pasta: presa"]]);
+  await until(() => state().tool === "codex" && state().lines.length === 1);
+  assert.deepEqual([all().queue, all().verifications.claude!.running], [[], false], "the next begins by itself, and what the first one said stays");
   await environment.close();
   assert.deepEqual([state().running, state().ok], [false, false]);
 });
@@ -214,16 +218,20 @@ test("on Windows, Codex is the one of the Linux: the one of Windows does not cou
   const codex = (real = NOTHING) => environment.tools(real).find(x => x.command === "codex")!;
   await environment.check();
   assert.deepEqual([codex().state, codex().home, codex().places.map(p => p.system)], ["missing", "Linux", ["Windows"]]);
+  assert.deepEqual([codex().lack, codex().version], ["elsewhere", null]);
   assert.ok(codex().install.every(s => /Ubuntu/.test(s.where)));
   assert.match((await environment.test("codex")).detail, /Não encontrei o Codex dentro do Ubuntu/);
   add("wsl", answer("/home/a/.local/bin/codex"));
   assert.match((await environment.test("codex")).detail, /sem conta/);
   add("wsl", answer("/home/a/.local/bin/codex", "@conta|sim"));
   assert.deepEqual([(await environment.test("codex")).ok, codex().state, codex().version, codex().places.map(p => p.system)], [true, "ok", "0.172.0", ["Linux", "Windows"]]);
+  assert.equal(codex().lack, null);
   // Later, with the Linux closed and never read, the verified one is still known.
   const again = computer(t, { wsl: WSL("exit 1") }, { platform: "win32", programs: () => ({ claude: null, codex: proved, gemini: null, opencode: null }) });
   process.env.PATH = `${again.dir}:${PATH_TOOLS}`;
   await again.environment.check();
+  // Nobody looked inside the closed Linux yet: that is what is said, and not that it is missing.
+  assert.deepEqual(["codex", "agy", "git"].map(c => again.environment.tools(NOTHING).find(x => x.command === c)!.lack), ["closed", "closed", null]);
   proved = "wsl:Ubuntu:/home/a/.local/bin/codex";
   const row = again.environment.tools({ ...NOTHING, codex: { ...on, claudeVersion: "codex-cli 0.172.0" } }).find(x => x.command === "codex")!;
   assert.deepEqual([row.state, row.places[0]!.file, row.released!.changed], ["ok", "/home/a/.local/bin/codex", false]);
@@ -303,4 +311,81 @@ test("the fake Python of Windows does not count", options, async t => {
   process.env.PATH = path.join(dir, "WindowsApps");
   await environment.check();
   assert.equal(tool("python").state, "missing");
+});
+
+test("activation: the closed Linux is opened first, and only a silence before the locks gets a second try", options, async t => {
+  const said = path.join(tmpdir(), `v-${process.pid}-e.mjs`), times = `${said}.vezes`;
+  t.after(() => { for (const f of [said, times]) rmSync(f, { force: true }); });
+  const { environment, dir } = computer(t, { wsl: WSL("exit 0", "cat >/dev/null; printf '%s\\n' '@system|Ubuntu 26.04' '@agy|/home/a/agy|agy 1.0.10'") }, { platform: "win32", scripts: { claude: said, codex: said, gemini: said, opencode: said } });
+  process.env.PATH = `${dir}:${PATH_TOOLS}`;
+  const db = openDatabase(":memory:"), now = () => environment.report(db, "x", NOTHING), tries = () => readFileSync(times, "utf8").length;
+  const script = (first: string, second: string) => { rmSync(times, { force: true }); writeFileSync(said, `import { appendFileSync, readFileSync } from "node:fs"; appendFileSync(${JSON.stringify(times)}, "x"); const n = readFileSync(${JSON.stringify(times)}, "utf8").length; const [text, code] = n === 1 ? ${first} : ${second}; console.log(text); process.exit(code);`); };
+  const ended = async () => { environment.verify("gemini"); assert.equal(now().verification!.stage, "linux"); await until(() => !now().verification!.running); return now().verification!; };
+  script(`["  FALHA Gemini instalado: Não respondeu. Tempo", 1]`, `["  OK    Gemini faz uma tarefa e responde no formato: ok", 0]`);
+  let last = await ended();
+  assert.deepEqual([last.ok, last.again, last.stage, tries(), now().wsl.state], [true, true, "task", 2, "read"]);
+  for (const line of ["FALHA Gemini lê só a pasta de trabalho: Conseguiu ler um arquivo fora da pasta.", "FALHA Gemini escreve só na pasta de trabalho: O isolamento não iniciou.", "FALHA Gemini conectado à sua conta: No terminal do Ubuntu, rode “agy login”, entre na conta do Google e tente de novo."]) {
+    script(`[${JSON.stringify(line)}, 1]`, `["OK", 0]`); last = await ended();
+    assert.deepEqual([last.ok, tries()], [false, 1], line);
+  }
+  assert.equal(last.need, "login");
+});
+test("a Linux that does not answer stops the activation before the script", options, async t => {
+  const { environment, dir } = computer(t, { wsl: WSL("exit 0", "cat >/dev/null; exit 1") }, { platform: "win32", scripts: { claude: "x", codex: "x", gemini: "x", opencode: "x" } });
+  process.env.PATH = `${dir}:${PATH_TOOLS}`;
+  const now = () => environment.report(openDatabase(":memory:"), "x", NOTHING).verification!;
+  environment.verify("codex"); await until(() => !now().running);
+  assert.deepEqual([now().ok, now().need, now().lines], [false, "linux", ["O Linux do Windows (WSL) não respondeu."]]);
+});
+test("searching: a click on the Linux during the first look is not lost, each side alone, and what was read stays known", options, async t => {
+  let kept: string | null = null;
+  const memory = { load: () => kept, save: (text: string) => { kept = text; } };
+  const first = computer(t, { git: "/bin/sleep 0.2; echo git version 2.55.0", wsl: WSL("exit 0", "cat >/dev/null; printf '%s\\n' '@system|Ubuntu 26.04' '@codex|/home/a/codex|codex-cli 0.172.0'") }, { platform: "win32", memory });
+  process.env.PATH = `${first.dir}:${PATH_TOOLS}`;
+  const codex = (e: Environment) => e.tools(NOTHING).find(x => x.command === "codex")!;
+  const look = first.environment.check(), click = first.environment.check(true, "linux");
+  await look; assert.equal(codex(first.environment).lack, "closed");
+  await click; assert.deepEqual([codex(first.environment).state, codex(first.environment).version], ["ok", "0.172.0"]);
+  const later = computer(t, { wsl: WSL("exit 0", "exit 1") }, { platform: "win32", memory });
+  process.env.PATH = `${later.dir}:${PATH_TOOLS}`;
+  await later.environment.check();
+  const report = later.environment.report(openDatabase(":memory:"), "x", NOTHING);
+  assert.deepEqual([codex(later.environment).version, report.wsl.state, report.wsl.name, report.wsl.at, report.search], ["0.172.0", "closed", "Ubuntu 26.04", 5, null]);
+});
+test("signing in goes back by itself to the activation that stopped for it, and without a Linux the way is said", options, async t => {
+  const script = path.join(tmpdir(), `v-${process.pid}-f.mjs`); t.after(() => rmSync(script, { force: true }));
+  writeFileSync(script, `console.log("  FALHA Claude Code conectado à sua conta: Rode “claude” no terminal, entre na conta e tente de novo."); process.exit(1);`);
+  const { environment, tool } = computer(t, { claude: `[ "$1" = auth ] && echo '{"loggedIn": true}' || echo 2.2.0` }, { scripts: { claude: script, codex: "", gemini: "", opencode: "" }, terminal: async text => { writeFileSync(/situacao = '([^']+)'/.exec(text)![1]!, "fim 1"); } });
+  const now = () => environment.report(openDatabase(":memory:"), "x", NOTHING);
+  await environment.check();
+  assert.ok(tool("claude").can.includes("login"));
+  environment.verify("claude"); await until(() => !now().verification!.running);
+  assert.equal(now().verification!.need, "login");
+  writeFileSync(script, `console.log("  OK    Claude Code conectado à sua conta: conectado");`);
+  environment.install("claude", "login");
+  await until(() => now().verification!.ok === true);
+  assert.equal(now().installation!.state, "done");
+});
+
+test("só com o Linux do Docker, o Linux da pessoa ainda falta, e uma instalação recusada não diz que terminou", options, async t => {
+  const docker = `case "$*" in --version) echo 'WSL version: 3.0.5.0';; '--list --quiet'*) echo docker-desktop;; '--list --verbose') printf '  NAME            STATE           VERSION\\n* docker-desktop  Running         2\\n';; *) exit 1;; esac`;
+  let ended = "0";
+  const { environment, dir } = computer(t, { wsl: docker }, { platform: "win32", terminal: async text => { writeFileSync(/situacao = '([^']+)'/.exec(text)![1]!, `fim ${ended}`); } });
+  process.env.PATH = `${dir}:${PATH_TOOLS}`;
+  await environment.check(true);
+  assert.equal(environment.report(openDatabase(":memory:"), "x", NOTHING).wsl.state, "none");
+  const finish = async () => { environment.install("wsl", "install"); for (let i = 0; i < 100 && ["running", "checking"].includes(environment.report(openDatabase(":memory:"), "x", NOTHING).installation!.state); i++) await new Promise(r => setTimeout(r, 100)); return environment.report(openDatabase(":memory:"), "x", NOTHING).installation!.state; };
+  assert.equal(await finish(), "failed"); ended = "1"; assert.equal(await finish(), "failed", "the Ubuntu is still not there");
+});
+
+test("on Windows, the account of Gemini is the answer of the program, and not a file; the report goes with what was seen", options, async t => {
+  const answer = `if grep -q '@isolamento'; then printf '%s\\n' '@gemini|Ubuntu|/home/a/agy' '@isolamento|sim'; else printf '%s\\n' '@system|Ubuntu 26.04' '@agy|/home/a/agy|agy 1.6.4'; fi`;
+  let said: { state: any; detail: string } = { state: "connected", detail: "" }; const asked: string[] = [];
+  const { environment, dir, tool } = computer(t, { wsl: WSL("echo Ubuntu", answer) }, { platform: "win32", gemini: async program => { asked.push(program); return said; } });
+  process.env.PATH = `${dir}:${PATH_TOOLS}`; await environment.check(true);
+  assert.deepEqual([(await environment.test("gemini")).detail, asked], ["Conta conectada no Ubuntu.", ["wsl:Ubuntu:/home/a/agy"]]);
+  said = { state: "signin", detail: "x" }; assert.match((await environment.test("gemini")).detail, /sem conta conectada/);
+  said = { state: "closed", detail: "O isolamento não iniciou." }; await environment.test("gemini");
+  assert.deepEqual([tool("agy").test!.ok, /conta/.test(tool("agy").test!.detail)], [false, false], "the page does not ask to sign in for what is not the account");
+  const text = await environment.copy("codex"); assert.match(text, /IA: Codex/); assert.match(text, /Linux: aberto/);
 });

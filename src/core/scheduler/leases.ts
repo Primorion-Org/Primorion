@@ -44,6 +44,10 @@ export class LeaseScheduler {
     });
   }
 
+  /** Whether one more would be granted to this account now. */
+  free(accountId: string): boolean { return Number(this.db.prepare("SELECT count(*) AS n FROM leases WHERE released_at IS NULL AND account_id=?").get(accountId)!.n) < this.capacity; }
+  /** At startup: whoever held these ended with the program that is no longer there. */
+  releaseAll(reason: string, nowMs: number): void { this.db.prepare("UPDATE leases SET released_at=?, release_reason=? WHERE released_at IS NULL").run(nowMs, reason); }
   /** True only for the newest, unreleased and unexpired lease of the stage. */
   verify(attempt: AttemptIdentity, nowMs: number): boolean {
     const row = this.db.prepare(`SELECT l.fencing, l.expires_at, f.value FROM leases l

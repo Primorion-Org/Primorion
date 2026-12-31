@@ -1,0 +1,22 @@
+/* Configurações, Conexões: os bancos de dados, e o banco da conversa. Every class starts with bnc-. */
+.bnc-list, .bnc-log { list-style: none; margin: 0; padding: 0; }
+.bnc-list { display: grid; gap: 14px; }
+.bnc-one { border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 14px; min-width: 0; }
+.bnc-changed { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.bnc-one > header, .bnc-one > footer { display: flex; align-items: center; gap: 12px; min-width: 0; } .bnc-one > footer { justify-content: space-between; flex-wrap: wrap; } .bnc-one > footer small { min-width: 0; flex: 1 1 320px; overflow-wrap: anywhere; } .bnc-one > footer .row { gap: 8px; flex: none; }
+.bnc-one > header .told { min-width: 0; } .bnc-one > header small { overflow-wrap: anywhere; }
+.bnc-mark { width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--info) 14%, transparent); color: var(--info); } .bnc-mark .ico { width: 20px; height: 20px; }
+.bnc-changed .bnc-mark { background: var(--warn-bg, var(--idle-bg)); color: var(--warn); }
+.bnc-one > .notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .bnc-one > .notice .told { min-width: 0; } .bnc-one > .notice button { flex: none; }
+.bnc-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 8px; } .bnc-row .told { min-width: 0; }
+.bnc-open { display: flex; align-items: center; gap: 8px; color: var(--warn); } .bnc-open .ico { width: 16px; height: 16px; flex: none; }
+.bnc-log > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; } .bnc-log > li:last-child { border-bottom: 0; } .bnc-log time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; } .bnc-log .grow { min-width: 0; overflow-wrap: anywhere; }
+.bnc-why { flex-basis: 100%; overflow-wrap: anywhere; }
+.bnc-box { display: grid; gap: 14px; min-width: 0; } .bnc-box p { margin: 0; } .bnc-end { justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; }
+.bnc-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 20px; align-items: start; } .bnc-all { grid-column: 1 / -1; } .bnc-form input, .bnc-form select { min-height: 40px; width: 100%; box-sizing: border-box; }
+.bnc-will { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 6px; } .bnc-will ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.bnc-more > div { display: grid; gap: 10px; padding: 10px 2px 0; }
+.bnc-facts { grid-template-columns: auto minmax(0, 1fr); } .bnc-facts dd { margin: 0; overflow-wrap: anywhere; }
+.bnc-pick { display: inline-flex; align-items: center; gap: 8px; min-width: 0; } .bnc-pick > button { white-space: nowrap; }
+.bnc-note { flex-basis: 100%; color: var(--warn); }
+@media (max-width: 760px) { .bnc-form { grid-template-columns: minmax(0, 1fr); } .bnc-row, .bnc-one > header, .bnc-one > .notice { flex-wrap: wrap; } }

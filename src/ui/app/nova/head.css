@@ -1,0 +1,29 @@
+/* The top of every screen: icon or mark, name, one sentence and the buttons. Then, at the same distance, the tabs, the filters or the content.
+ * tests/telas/padrao.spec.ts measures all of this in every screen. */
+.nova .page-head { display: flex; align-items: center; flex-wrap: nowrap; gap: 16px; min-height: var(--head); margin: 0; }
+.nova .page-head .head-text { flex: 1 1 0; min-width: 0; }
+.nova .page-head h1 { font-size: 26px; font-weight: 700; line-height: 31px; }
+.nova .page-head p { font-size: 14px; line-height: 21px; margin-top: 2px; color: var(--muted); }
+.nova .page-head > .row { flex: none; flex-wrap: nowrap; gap: 10px; }
+.nova .page-head > .row:empty { display: none; }
+.head-icon { width: 52px; height: 52px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--k-bg, var(--info-bg)); color: var(--k, var(--info)); }
+.head-icon .ico { width: 24px; height: 24px; }
+.nova :is(.page-head:has(+ .studio-tabs), .fls-draw) .head-icon { background: var(--info-bg); color: var(--info); }
+.nova :is(.page, .bench) > .page-head + * { margin-top: var(--head-gap); }
+/* With the mark of a project, or the name of a request: smaller, in one line, with the whole name in the hint. */
+.nova .page-head.mold-item { min-height: 48px; gap: 14px; }
+.nova .page-head.mold-item :is(h1, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nova .page-head.mold-item h1 { font-size: 23px; line-height: 27px; }
+.nova .page-head.mold-item p { margin-top: 0; }
+.nova .page-head.mold-item .mark { width: 44px; height: 44px; border-radius: 11px; font-size: 16px; }
+.nova .page > .page-head.mold-item + .mold-tabs { margin-top: 16px; }
+.mold-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); min-width: 0; }
+.mold-tabs > * { display: flex; align-items: center; gap: 7px; height: 41px; padding: 0 14px; color: var(--muted); font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap; border-radius: 8px 8px 0 0; }
+.mold-tabs > :hover { color: var(--ink); }
+.mold-tabs > :is([aria-current], [aria-selected="true"]) { color: var(--info); font-weight: 600; box-shadow: inset 0 -2px var(--brand); }
+.mold-tabs > :focus-visible { outline-offset: -2px; }
+.nova .page > .mold-tabs + * { margin-top: 22px; }
+.mold-number { min-width: 22px; padding: 0 7px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font: 600 12px/20px Inter, "Segoe UI", sans-serif; text-align: center; flex: none; }
+.mold-number.mold-quiet { background: var(--idle-bg); color: var(--idle); }
+@media (max-width: 1040px) { .nova .page-head { flex-wrap: wrap; } }
+@media (max-width: 760px) { .nova .page-head { align-items: flex-start; } .nova .page-head > .row { flex-wrap: wrap; } .head-icon { width: 42px; height: 42px; } .nova .page-head .head-text { flex-basis: 60%; } .mold-tabs { overflow-x: auto; scrollbar-width: none; } }

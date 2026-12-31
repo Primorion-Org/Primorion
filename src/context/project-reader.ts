@@ -22,14 +22,18 @@ export type ProjectContext = Readonly<{
   repositories: readonly Readonly<{ name: string; branch: string }>[];
 }>;
 
-/** Canonical folder, or a refusal the operator can act on. */
-export function resolveProjectRoot(input: string): string {
+/** Canonical folder, or a refusal the operator can act on. The root of a disk can be looked at, never be a project. */
+export function resolveFolder(input: string): string {
   if (!path.isAbsolute(input)) throw new ProjectPathError("Informe o caminho completo da pasta.");
   let real: string;
   try {
     real = realpathSync.native(input);
     if (!lstatSync(real).isDirectory()) throw new Error("not a directory");
   } catch { throw new ProjectPathError("Pasta não encontrada ou sem acesso de leitura."); }
+  return real;
+}
+export function resolveProjectRoot(input: string): string {
+  const real = resolveFolder(input);
   if (path.dirname(real) === real) throw new ProjectPathError("Escolha a pasta do projeto, não a raiz do disco.");
   return real;
 }
@@ -89,10 +93,10 @@ export function readProjectContext(root: string | null, nowMs: number): ProjectC
 }
 
 /** Visible direct subfolders; links are skipped. */
-export function listFolders(root: string): string[] {
+export function listFolders(root: string, limit = 200): string[] {
   try {
     return readdirSync(root, { withFileTypes: true })
       .filter(e => e.isDirectory() && !e.name.startsWith(".") && !e.name.startsWith("$") && !SKIP.has(e.name))
-      .map(e => e.name).sort((a, b) => a.localeCompare(b)).slice(0, 200);
+      .map(e => e.name).sort((a, b) => a.localeCompare(b)).slice(0, limit);
   } catch { return []; }
 }
